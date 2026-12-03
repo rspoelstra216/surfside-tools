@@ -57,6 +57,25 @@ verify_staff(strpos($firebase_source, '(int) $session[\'exp\'] <= time()') !== f
     strpos($wp_source, '(int) $session[\'exp\'] <= time()') !== false,
     'Both signed sessions enforce their expiration when read');
 
+// Exercise both signed cookie parsers, not just their source checks.
+function test_staff_signed_cookie($data) {
+    $encoded = rtrim(strtr(base64_encode(json_encode($data)), '+/', '-_'), '=');
+    return $encoded . '.' . hash_hmac('sha256', $encoded, 'test-hmac-secret');
+}
+$_COOKIE[surfside_tools_wp_staff_session_cookie_name()] = test_staff_signed_cookie(
+    array('user_id'=>123, 'exp'=>time()-1));
+verify_staff(surfside_tools_get_wp_staff_session() === null, 'Expired WordPress Tools cookie is rejected');
+$_COOKIE[surfside_tools_firebase_session_cookie_name()] = test_staff_signed_cookie(
+    array('uid'=>'test', 'email'=>'member@example.org', 'exp'=>time()-1));
+verify_staff(surfside_tools_get_firebase_staff_session() === null, 'Expired Google Tools cookie is rejected');
+
+$_COOKIE[surfside_tools_wp_staff_session_cookie_name()] = test_staff_signed_cookie(
+    array('user_id'=>123, 'exp'=>time()+3600));
+verify_staff(surfside_tools_get_wp_staff_session()['user_id'] === 123, 'Unexpired WordPress Tools cookie is accepted');
+$_COOKIE[surfside_tools_firebase_session_cookie_name()] = test_staff_signed_cookie(
+    array('uid'=>'test', 'email'=>'member@example.org', 'exp'=>time()+3600));
+verify_staff(surfside_tools_get_firebase_staff_session()['uid'] === 'test', 'Unexpired Google Tools cookie is accepted');
+
 $destination = surfside_tools_staff_login_redirect_destination();
 verify_staff(strpos($destination, '/dashboard/login/?redirect_to=') !== false,
     'Signed-out deep dashboard URL opens Surfside login');
