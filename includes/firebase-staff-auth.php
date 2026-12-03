@@ -118,12 +118,21 @@ function surfside_tools_firebase_session_signature($encoded) {
     return hash_hmac('sha256', $encoded, wp_salt('auth'));
 }
 
+/**
+ * Surfside Tools' signed sessions last for a full service/work day.
+ * Absolute expiration (not sliding); roles are checked again on requests.
+ * This is separate from the short-lived Firebase ID token verified at login.
+ */
+function surfside_tools_staff_session_duration_seconds() {
+    return 12 * HOUR_IN_SECONDS;
+}
+
 function surfside_tools_set_firebase_staff_session($claims) {
     $session = array(
         'uid' => sanitize_text_field($claims['sub'] ?? ''),
         'email' => sanitize_email($claims['email'] ?? ''),
         'name' => sanitize_text_field($claims['name'] ?? ''),
-        'exp' => min((int) ($claims['exp'] ?? time()), time() + HOUR_IN_SECONDS),
+        'exp' => time() + surfside_tools_staff_session_duration_seconds(),
     );
 
     $encoded = rtrim(strtr(base64_encode(wp_json_encode($session)), '+/', '-_'), '=');
