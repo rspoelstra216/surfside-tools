@@ -156,6 +156,9 @@ jobs:
       - name: Test staff dashboard and login cache bypass
         run: php scripts/test-staff-cache.php
 
+      - name: Test expired staff sessions and direct-page login redirects
+        run: php scripts/test-staff-login-expiration.php
+
       - name: Test streaming page admin-only provisioning
         run: php scripts/test-streaming-page-provisioning.php
 
