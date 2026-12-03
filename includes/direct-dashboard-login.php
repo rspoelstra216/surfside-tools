@@ -68,23 +68,37 @@ function surfside_tools_disable_dashboard_page_cache() {
 add_action('template_redirect', 'surfside_tools_disable_dashboard_page_cache', 0);
 
 /**
- * Skip the legacy dashboard login splash and send signed-out visitors directly
- * to the dedicated Surfside Staff Login page.
+ * Signed-out staff members should see the dedicated login page, not a
+ * misleading "you do not have permission" message on individual editors.
+ * Keep the entire requested staff URL, including view/tool query arguments.
+ *
+ * Existing authenticated users without permission are NOT redirected: they
+ * correctly receive a permission-denied response from the feature guard.
+ * Never redirect a POST, since that could silently discard a form submission.
  */
-add_action('template_redirect', function () {
-    if (!is_page('dashboard')) {
-        return;
-    }
+function surfside_tools_staff_login_redirect_destination() {
+    if (!is_page() || is_user_logged_in()) return '';
+    if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', array('GET', 'HEAD'), true)) return '';
+    $page_id = get_queried_object_id();
+    if (!$page_id) return '';
+    $page_path = trim((string) get_page_uri($page_id), '/');
+    if (($page_path !== 'dashboard' && strpos($page_path, 'dashboard/') !== 0)
+        || $page_path === 'dashboard/login') return '';
 
-    if (function_exists('surfside_tools_staff_can_access') && surfside_tools_staff_can_access()) {
-        return;
-    }
+    $request_uri = isset($_SERVER['REQUEST_URI']) ? wp_unslash($_SERVER['REQUEST_URI']) : '';
+    $request_path = (string) wp_parse_url($request_uri, PHP_URL_PATH);
+    if (!$request_path || !surfside_tools_dashboard_request_is_staff_path()) return '';
 
-    $redirect = get_permalink();
-    if (!$redirect) {
-        $redirect = home_url('/dashboard/');
-    }
+    // home_url() makes the return URL same-origin; the login helper validates
+    // that the destination remains under /dashboard/ before rendering it.
+    $return_to = home_url($request_uri);
+    return surfside_tools_firebase_login_page_url($return_to);
+}
 
-    wp_safe_redirect(surfside_tools_firebase_login_page_url($redirect));
+function surfside_tools_redirect_unauthenticated_staff_pages() {
+    $destination = surfside_tools_staff_login_redirect_destination();
+    if (!$destination) return;
+    wp_safe_redirect($destination, 302, 'Surfside Tools');
     exit;
-}, 1);
+}
+add_action('template_redirect', 'surfside_tools_redirect_unauthenticated_staff_pages', 1);

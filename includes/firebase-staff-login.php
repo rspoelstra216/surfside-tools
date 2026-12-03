@@ -72,12 +72,29 @@ add_filter('show_admin_bar', function ($show) {
     return $show;
 });
 
+/**
+ * A login return target must stay on this site's staff dashboard.
+ * Avoid external redirects and login-page loops, including forged query values.
+ */
+function surfside_tools_safe_staff_login_redirect($candidate) {
+    $fallback = home_url('/dashboard/');
+    if (!is_string($candidate) || $candidate === '') return $fallback;
+    $url = wp_validate_redirect(esc_url_raw($candidate), $fallback);
+    $base = home_url('/dashboard/');
+    if ($url !== $fallback && strpos($url, $base) !== 0) return $fallback;
+    $path = (string) wp_parse_url($url, PHP_URL_PATH);
+    if (rtrim($path, '/') === rtrim((string) wp_parse_url(home_url('/dashboard/login/'), PHP_URL_PATH), '/')) {
+        return $fallback;
+    }
+    return $url;
+}
+
 function surfside_tools_firebase_login_page_url($redirect = '') {
     $page = get_page_by_path('dashboard/login');
     $url = $page ? get_permalink($page) : home_url('/dashboard/login/');
 
     if ($redirect) {
-        $url = add_query_arg('redirect_to', $redirect, $url);
+        $url = add_query_arg('redirect_to', surfside_tools_safe_staff_login_redirect($redirect), $url);
     }
 
     return $url;
