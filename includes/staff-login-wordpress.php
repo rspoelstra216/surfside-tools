@@ -19,7 +19,7 @@ function surfside_tools_wp_staff_session_signature($encoded) {
 function surfside_tools_set_wp_staff_session($user_id) {
     $session = array(
         'user_id' => absint($user_id),
-        'exp' => time() + HOUR_IN_SECONDS,
+        'exp' => time() + surfside_tools_staff_session_duration_seconds(),
     );
     $encoded = rtrim(strtr(base64_encode(wp_json_encode($session)), '+/', '-_'), '=');
     $value = $encoded . '.' . surfside_tools_wp_staff_session_signature($encoded);
@@ -202,7 +202,7 @@ add_action('rest_api_init', function () {
 });
 
 add_shortcode('surfside_firebase_staff_login', function () {
-    $redirect = isset($_GET['redirect_to']) ? esc_url_raw(wp_unslash($_GET['redirect_to'])) : home_url('/dashboard/');
+    $redirect = surfside_tools_safe_staff_login_redirect(isset($_GET['redirect_to']) ? wp_unslash($_GET['redirect_to']) : '');
     $permission = surfside_tools_current_firebase_permission();
 
     if (($permission && surfside_tools_permission_role_is_active($permission['role'] ?? '')) || surfside_tools_wp_staff_session_is_active()) {
