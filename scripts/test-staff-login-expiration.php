@@ -53,8 +53,8 @@ verify_staff(strpos($firebase_source, "'exp' => time() + surfside_tools_staff_se
     'Firebase session expires twelve hours after sign-in instead of JWT token expiry');
 verify_staff(strpos($wp_source, "'exp' => time() + surfside_tools_staff_session_duration_seconds()") !== false,
     'WordPress-credential session uses same duration');
-verify_staff(strpos($firebase_source, "(int) $session['exp'] <= time()") !== false &&
-    strpos($wp_source, "(int) $session['exp'] <= time()") !== false,
+verify_staff(strpos($firebase_source, '(int) $session[\'exp\'] <= time()') !== false &&
+    strpos($wp_source, '(int) $session[\'exp\'] <= time()') !== false,
     'Both signed sessions enforce their expiration when read');
 
 $destination = surfside_tools_staff_login_redirect_destination();
