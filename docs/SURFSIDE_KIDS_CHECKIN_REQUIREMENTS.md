@@ -1,0 +1,257 @@
+# Surfside Kids Check-In
+## Project requirements and development roadmap
+
+**Date:** December 4, 2026  
+**Status:** Requirements baseline — pre-development  
+**Primary project:** Surfside Tools  
+**Companion components:** Surfside App and Surfside Print Service
+
+## 1. Purpose and scope
+
+Replace KidCheck with an integrated Surfside children's ministry check-in and attendance system. Prioritize a simple parent experience, safe child release, reliable label printing, and practical volunteer workflows. Use existing Surfside infrastructure rather than introducing a separate church management platform.
+
+The system will initially serve Nursery, Kids Cove, and Youth Group. It will support families using the Surfside app, families using a mobile browser without an app account, and visitors or people without smartphones using a station tablet. Historical KidCheck attendance will not be migrated.
+
+### Design principles
+
+- QR-first, universal family check-in: one scan at a station can check in all selected children, even when their ministries meet in separate buildings.
+- Reuse My Surfside authentication, Surfside Tools Staff Access, calendar, integrations, and notifications where appropriate.
+- One authoritative backend and one implementation of each core business rule.
+- Keep child safety, access control, and operational reliability ahead of convenience when they conflict.
+- Replace dedicated check-in laptops with tablets and network printers when the replacement is proven reliable.
+- Preserve a workable manual process for outages.
+- Develop in small, independently testable PRs; no unrelated cleanup or overlapping replacement modules.
+
+## 2. Architecture and component ownership
+
+**Confirmed:** The WordPress component will be built into Surfside Tools, not as a separate WordPress plugin.
+
+| Component | Responsibility |
+|---|---|
+| Surfside Tools | Authoritative family, child, guardian, restriction, attendance, session, station, print-job and audit records; protected APIs; staff interfaces; browser registration and check-in; integrations |
+| Surfside App | My Family, authenticated express check-in, digital claim tags, volunteer operations and parent notifications |
+| Surfside Print Service | Independent Mac-based background process for retrieving jobs and printing to assigned printers; proposed separate repository |
+| Firebase | Existing app identity/authentication; account linkage to authorized family records |
+| Twilio | Proposed SMS transport and phone verification; shared Tools integration |
+| Brother QL-820NWBc | Target network label printer at each station |
+
+Implement the children's ministry feature as a self-contained Tools module with dedicated database tables, explicit capabilities, protected REST routes, and administrative/staff pages using the existing design system. A module-level enable/disable setting is proposed; disabling must not silently delete records or disrupt other modules.
+
+Database migrations and page provisioning must run at explicit install/upgrade/administrative lifecycle points, not on ordinary public requests. Do not add global repair hooks, post-render compatibility layers, or redundant identity systems. Keep print transport separate from label/business logic. Verify actual repository conventions and interfaces before implementing.
+
+## 3. Families and My Surfside
+
+### Confirmed requirements
+
+- Self-registration without staff approval for standard family registration.
+- My Family within My Surfside, available to authenticated parents without phone-number lookup or additional sign-in.
+- Multiple guardians may link their separate Surfside accounts to shared family/child records through invitations or staff assistance.
+- Personal prayer requests, saved Scripture, preferences, and other individual My Surfside information remain separate.
+- Families can exist without a Surfside app account; mobile-browser registration and verification are supported.
+- Staff can assist with registration and management.
+
+### Proposed record contents
+
+| Family / guardian | Child |
+|---|---|
+| Family name; guardian names, relationships and contact details; emergency contacts; linked accounts | First/last/preferred name; date of birth; grade; ministry group; allergies; medical information; special care instructions |
+| Guardian roles and child-specific authorization relationships | Child-specific authorized pickup people and restricted individuals |
+
+Family membership must not by itself grant access to every child or every guardian's private information. Invitations and links to existing or imported profiles require proof of authorization, not merely knowing a phone number or name. Design for blended families and separate households without duplicating authoritative child records. Staff-assisted recovery and disputed linkage need defined verification procedures.
+
+## 4. Guardian authorization and safety
+
+Distinguish primary guardians, authorized pickup individuals, emergency contacts, and restricted individuals (the restricted pickup list). Emergency contact status does not confer pickup permission. Check-in/pickup authorization is child-specific; pickup-only access does not imply family administration access.
+
+- Authorized parents may add ordinary pickup individuals and restrictions. A restriction takes effect immediately.
+- Removal of a restriction requires designated children's ministry administrator approval; parents may submit a request through My Surfside.
+- Restricted status overrides otherwise granted permissions, even if someone presents a valid claim tag.
+- Restricted records may contain name, relationship, optional identifying photo and confidential notes for authorized staff.
+- A distinct safety icon appears on affected child labels and staff rosters. Do not print the restricted person's identity or confidential details on the label.
+- Check-out presents a prominent warning; verify identity and authorization before release. A matching family code is not proof of pickup authorization in a restricted or disputed case.
+- Audit guardian and restriction changes, approval decisions and relevant overrides. Preserve restrictions against indirect removal through account relinking or profile edits.
+
+**Design detail to validate:** formal staff escalation/identity verification procedures, especially custody disputes, compromised credentials, and lost claim tags. Notifications of safety changes must not disclose information to a restricted person or unsafe recipient.
+
+## 5. Parent and visitor check-in
+
+### App express check-in
+
+1. Open Children's Check-In from My Surfside.
+2. Select children and the applicable service/session. Choose whether to print the guardian claim tag.
+3. Prepare check-in before arrival if desired; preparation is not attendance.
+4. At church, scan the station QR code. A valid prepared check-in completes immediately without another confirmation screen.
+5. Child labels and the optional guardian tag print at that station. Show the digital claim tag and accurate check-in/printing status in the app.
+
+If no check-in has been prepared, the same scan opens the app's check-in flow. Select children and confirm once; no repeat scan if the station authorization remains valid.
+
+### Mobile web and kiosk
+
+- The same QR code opens a mobile web check-in flow for people without the app. Returning families verify their identity, select children and complete check-in. New families self-register without creating a Surfside account.
+- Phone verification is planned for account-free access; offer optional account linkage later.
+- Station tablets also provide interactive check-in for people without smartphones, with appropriate verification or staff assistance when they cannot receive a verification code.
+- Kiosk sessions must clear all family information, credentials and receipts upon completion, cancellation or inactivity. No public family directory or unrestricted phone-number lookup.
+- Digital claim tags are also available for browser check-ins through an appropriately protected session/recovery flow.
+
+### QR and attendance behavior
+
+- Station QR codes rotate and expire; they identify/authorize a station, not a family, and contain no child information.
+- One universal check-in may print all selected children's labels at any enabled universal station, even when ministries meet in different buildings. Optional station group restrictions may be configured if needed.
+- Verify authorization, session, group eligibility/availability and existing attendance on the server. Prevent duplicate check-ins and unintended reprints from repeated scans or network retries.
+- Separate family check-in from actual classroom arrival/handoff verification where needed. A label printed in another building does not establish that the child is in the care of a ministry volunteer.
+- QR freshness reduces remote misuse but does not by itself prove physical presence; do not rely on QR possession as a child safety credential.
+
+## 6. Labels and claim tags
+
+- One unique, unpredictable security code per family per service session, unique among active check-ins in the relevant scope. All applicable children share that code, including siblings checked in separately during the same session.
+- One child label for every selected child in a label-required ministry.
+- One guardian claim tag per family check-in, printed only if requested; digital claim tag available for applicable families.
+- Child label: name, ministry group, service/session identifier, family security code, prominent relevant allergy information, birthday cake icon when applicable, and distinctive pickup-restriction icon when applicable.
+- Guardian tag: human-readable code, scannable QR, minimal session information. No sensitive medical or custody details.
+- Reprints retain the original code; reprints are authorized and audited. Do not create another attendance record.
+- Use consistent monochrome graphical icons rather than relying on emoji fonts. Brother black/red stock may be used if testing supports readability and cost; color must not be the only warning signal.
+- Proposed birthday window: upcoming seven days, configurable. Exact label size, layout, allergy overflow behavior, and stock remain to be tested. Critical warnings must not disappear through truncation; staff roster contains complete authorized care information.
+- The guardian QR must use a scoped, non-guessable token rather than expose sensitive information. Claim tag possession alone never overrides restrictions or authorization rules.
+
+## 7. Printers, network and physical stations
+
+### Confirmed direction
+
+Two check-in locations currently use separate laptops and USB DYMO printers. Replace them, once validated, with Brother QL-820NWBc network printers and browser-based tablets displaying rotating QR codes, instructions, printer status, and interactive kiosk access.
+
+The Mac mini is intended to host a separate Surfside Print Service process alongside the planned audio analysis system. Wi-Fi is the expected printer transport; Ethernet is not practical at the station locations. Prefer network segregation if feasible, but the final network placement is not settled. Nursery and Kids Cove may be in separate buildings.
+
+Each station has a configurable name, physical location, assigned printer, enabled state, supported groups and QR-only/interactive mode. Stations are independent of ministry group records.
+
+### Proposed print service behavior
+
+- Authenticated outbound HTTPS connection to the Tools print queue; no public inbound printer or print-agent endpoint.
+- Persistent job identifiers, station/printer assignment, queue status, limited retries and explicit handling of uncertain print results.
+- Background startup/restart, health heartbeat, printer status as supported, useful staff error messages, controlled reprint or redirection to another station.
+- Minimize sensitive print payloads, local retention and logging. Station/device credentials must be scoped and revocable.
+- Do not report physical print success solely because a driver accepted a job. Distinguish queued, sent, failed and uncertain outcomes based on capabilities proven in testing.
+- Prefer predictable IP addresses (e.g. DHCP reservations) and trusted printer access; avoid bridging the isolated audio network and general Wi-Fi or exposing printers to untrusted guest devices.
+
+### Required hardware proof of concept
+
+Validate one Brother before purchasing the second: Mac automation, label sizes and icons, black/red printing if desired, print latency, status capabilities, paper-out/recovery, interrupted jobs and Wi-Fi reconnection. Confirm that printers in both buildings can be reached by the Mac without unsafe network changes. If isolation or client isolation prevents access, resolve routing or use an appropriate site-local print agent rather than opening unrestricted access.
+
+Keep current KidCheck/laptop/DYMO operations available during testing. Existing DYMO support in the new service is optional, not a committed production requirement.
+
+## 8. Ministry groups and sessions
+
+| Group | Eligibility guidance | Availability | Check-in / pickup policy |
+|---|---|---|---|
+| Nursery | Birth–age 5 | All services | Guardian check-in; child labels; verified guardian pickup |
+| Kids Cove | Elementary and middle school | Applicable worship services; children begin in congregational worship | Guardian check-in; child labels; verified guardian pickup |
+| Youth Group | Ages 13–18 | Saturday evening service | Youth self check-in/out; no printed labels or guardian claim tags; parent check-in optional |
+
+Parents select ministry groups manually, with assignments remembered between visits and editable. Display age/grade guidance rather than hard-blocking overlapping eligibility. Administrators configure group names, guidance, locations, session participation, and label/pickup requirements. Capacity settings are optional.
+
+Integrate with the existing Surfside calendar for regular service sessions and special events (e.g. VBS). Provide configurable opening windows and administrative open/close controls. Use distinct session identities for each occurrence. Staff control which groups participate in each session.
+
+**Open implementation detail:** how Youth Group self-service establishes identity without creating inappropriate access to family data. An attendance-only flow is required; youth account creation is not assumed or required by this baseline.
+
+## 9. Check-out and reconciliation
+
+- Nursery and Kids Cove require volunteer-verified release. Scan printed/digital guardian claim QR or manually enter the family security code.
+- Show the relevant children, pickup authorization and safety warnings; check out each child individually or in an authorized group action. One sibling's release does not release the others.
+- Record release time, responsible volunteer and collecting guardian. Staff-assisted lost-tag handling must verify identity and authorization; do not bypass restrictions.
+- Youth Group may self check out; no guardian tag or supervised release under its ordinary attendance policy. Establish staff escalation for any child-specific safety exception.
+- End-of-service reconciliation identifies children with no recorded departure. Administrative closure is distinct from verified pickup; never automatically assert a child was safely released.
+- Manual outage procedures must cover arrival, rosters, identity verification, pickup restrictions and later reconciliation. Do not rely solely on internet access or possession of a printed tag.
+
+## 10. Staff dashboard and permissions
+
+**Confirmed:** Two credential-based roles within existing Surfside Staff Access. No separate volunteer authentication system. Protect every operation server-side; hiding UI controls is insufficient.
+
+| Capability | Administrator | Volunteer |
+|---|---|---|
+| Live rosters and operational safety information | Yes | Yes, within authorized operational scope |
+| Check-in/out, assist registration and reprint labels | Yes | Yes |
+| Contact parents and reconcile service attendance | Yes | Yes |
+| Manage existing family records | Yes | No, except explicitly permitted registration assistance |
+| Approve restriction removal | Yes | No |
+| Configure groups, sessions, stations and printers | Yes | No |
+| Historical reporting and audit logs | Yes | No |
+
+Staff website provides management and operational interfaces. App provides mobile-friendly rosters, claim scanning, check-out, parent contact and other appropriate role-based functionality. Prefer minimum necessary access to children's records; use group/session scoping where practical without adding more roles.
+
+Personal and church-owned device use can be supported subject to access policy. Avoid persistent sensitive data on personal devices; revoke access promptly when credentials/roles change. Final device policy and group-level access defaults need confirmation before rollout.
+
+## 11. Notifications and SMS
+
+- Reuse existing Surfside push notifications as primary parent communication.
+- SMS via Twilio for parents without available push and appropriate fallback/escalation, with consent and applicable messaging requirements.
+- Use phone verification for account-free registration and returning families, with anti-abuse limits and secure account-linking procedures.
+- Volunteer Contact Parent workflow includes configurable templates, custom messages and urgent requests. Prefer contacting the guardian responsible for the current check-in, subject to authorization and safety restrictions.
+- Optional parent acknowledgment and checkout notifications; staff alerts for printer failure and unreconciled attendance.
+- Distinguish notification delivery status from acknowledgment. Urgent situations require manual phone/in-person escalation when appropriate; SMS or push delivery is not guaranteed.
+- Do not include sensitive medical, child safety or custody details in SMS or lock-screen notifications.
+- Proposed shared Tools Integrations configuration for Twilio, usage monitoring, spending alerts, verification rate limits and restricted credentials.
+
+Twilio is the preferred provider, not yet an activated service. Confirm current rates, fees, sender registration, nonprofit eligibility and verification configuration before subscribing. The earlier cost estimate was illustrative, not a budget commitment.
+
+## 12. KidCheck migration, privacy and retention
+
+- Migrate available family/child profiles and contact, allergy, care, authorization and restriction data where supported by the actual export.
+- **Do not migrate historical attendance.** New Surfside attendance records begin with the new system.
+- Securely match/verify family ownership before exposing imported records or linking accounts. Do not rely only on a matching phone number.
+- Ask parents to review imported profiles at first use. Preserve safety restrictions pending administrator review.
+- Inspect the real export format and identify missing fields before building the import. Use synthetic/redacted samples in development. Administrator-controlled import, validation, duplicate handling, dry run and reconciliation are proposed safeguards.
+- Set retention and deletion procedures for family profiles, health information, restrictions, attendance, audit logs, print jobs and backups. No specific retention durations have been approved. Ensure deletion does not silently remove active safety restrictions or required records.
+- Restrict API access, protect data in transit and at rest, keep credentials out of source control, and avoid collecting unnecessary information. Review privacy disclosures and applicable child-data obligations before launch.
+
+## 13. Proposed development roadmap
+
+Phases are dependency-oriented, not necessarily one PR each. Validate requirements and inspect current repository interfaces before opening implementation PRs. Existing KidCheck remains operational until acceptance.
+
+| Phase | Scope / exit criterion |
+|---|---|
+| 1. Printing proof of concept | One Brother and Mac service demonstrate reliable network printing, correct label formatting and failure handling |
+| 2. Tools foundation | Self-contained module, schema/migrations, server-side permissions, protected API contracts, tests |
+| 3. Family management | Self-registration, secure invitations/linkage, child profiles, guardian data |
+| 4. Safety | Child-specific authorization/restrictions, administrator approval, warning logic, audit trail |
+| 5. Groups and sessions | Manual assignment, calendar integration, group policies and session lifecycle |
+| 6. Web check-in and labels | Visitor/returning-family flows, claim codes, label templates and queue integration |
+| 7. App integration | My Family, prepared check-in, deep links, digital claim tags |
+| 8. QR station experience | Rotating tokens, station routing, kiosk fallback and printer health |
+| 9. Volunteer operations | Arrival/attendance, pickup verification, Youth self-service, reconciliation |
+| 10. Notifications | Push, Twilio verification and SMS, fallback/escalation, spending controls |
+| 11. Migration | Validated KidCheck profile import and safe ownership linkage |
+| 12. Pilot and rollout | Parallel trial, volunteer training, outage drills, production acceptance and KidCheck retirement |
+
+**Dependency clarification:** design phone verification early and deliver the minimum working verification capability before releasing account-free flows in phase 6. Phase 10 completes general notifications/SMS functionality. Printing proof of concept may be developed independently of Tools but must use only test data. No code or repository changes are authorized by this document alone.
+
+### Critical acceptance scenarios
+
+1. Existing authenticated parent prepares multiple children in different ministries, scans once, gets all required labels at that station, and sees one family claim code; no duplicate attendance or labels from a repeated scan.
+2. First-time visitor registers and checks in without an app account; returning browser family verifies identity; kiosk clears personal data. Assisted path works without a smartphone.
+3. Youth checks in/out independently, without generating labels or claim tags.
+4. Allergy, birthday and restriction icons/alerts render legibly. Restricted pickup cannot be approved by a code match; administrator approval is required to remove restrictions.
+5. Guardian checks out individual children at different ministries; roster and audit records correctly reflect release and outstanding children. Reconciliation does not imply verified release.
+6. Two network printers route jobs to the correct station. Wi-Fi loss, paper-out, service restart and uncertain outcomes produce actionable status without silent duplicate printing.
+7. Volunteer credentials permit operational tasks but deny administrator functions and unauthorized data access; family accounts cannot read other families' records.
+8. Push/SMS unavailable or unacknowledged urgent contact produces an escalation path; no sensitive details appear in notification payloads.
+9. Imported records preserve available safety data, are not exposed before ownership verification, and exclude historical attendance.
+10. Internet or device outage can be handled using the approved manual safety process; later reconciliation preserves the distinction between recorded and unverified events.
+
+## 14. Outstanding validation and implementation decisions
+
+These are not blockers to adopting this requirements baseline, but must be settled before the affected functionality is released.
+
+| Item | Status |
+|---|---|
+| Brother/Mac wireless print protocol, label stock and health/status support | Hardware proof of concept required |
+| Network reachability across buildings and safe printer network placement | Site validation required |
+| Actual KidCheck export coverage and data quality | Export inspection required |
+| Exact family linking, verification, recovery and disputed-guardian procedures | Security design required |
+| Youth identity and self-service implementation | Design required |
+| Personal-device policy and volunteer group/session access boundaries | Operational decision required |
+| Exact calendar mappings, session timing, station names and locations | Configuration decisions |
+| Birthday window, code format, QR lifetime, claim recovery, label dimensions | Configurable/proposed defaults; finalize during design |
+| Twilio pricing, eligibility, consent and sender setup | Verify before enrollment |
+| Retention durations, backup and deletion policy, privacy review | Operational/privacy decision required |
+| Offline/manual procedure, staff identity verification and release escalation | Agree and test before replacing KidCheck |
+
+**Next recommended action:** validate the Mac/Brother printing path with one printer and synthetic labels. Do not start the full check-in implementation or retire KidCheck until the relevant design, permissions, and operational safeguards are established.
