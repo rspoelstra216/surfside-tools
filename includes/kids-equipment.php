@@ -117,6 +117,8 @@ function surfside_kids_handle_equipment_action($action) {
     if ($action === 'seed_stations') return surfside_kids_seed_stations();
     if (in_array($action, array('save_station','save_printer'), true)) {
         $input = isset($_POST['kids_equipment']) && is_array($_POST['kids_equipment']) ? wp_unslash($_POST['kids_equipment']) : array();
+        // Unchecked HTML checkboxes are omitted from POST.
+        if (!array_key_exists('enabled', $input)) $input['enabled'] = '0';
         return surfside_kids_save_equipment($action === 'save_station' ? 'stations' : 'printers', $input);
     }
     wp_die('Invalid action.', '', array('response'=>400));
@@ -137,7 +139,7 @@ function surfside_kids_equipment_form($kind, $row, $printers, $stations) {
             <label>Name <input type="text" name="kids_equipment[name]" maxlength="120" value="<?php echo esc_attr($row['name'] ?? ''); ?>" required></label>
             <?php if (!$id) : ?>
                 <label>Stable identifier <input type="text" name="kids_equipment[slug]" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="<?php echo $station ? 'kids-station-1' : 'kids-printer-1'; ?>" required>
-                    <small><?php echo $station ? 'Unique station key.' : 'Must match the Mac printer ID.'; ?> Cannot be changed later.</small></label>
+                    <small><?php echo $station ? 'Unique station key.' : 'Choose a unique printer ID now; the Mac print service will use this ID when connected.'; ?> Cannot be changed later.</small></label>
             <?php else : ?>
                 <p><strong>Identifier:</strong> <?php echo esc_html($row['slug']); ?></p>
             <?php endif; ?>
@@ -165,11 +167,8 @@ function surfside_kids_equipment_form($kind, $row, $printers, $stations) {
                     </select>
                 </label>
             <?php endif; ?>
-            <label>Enabled
-                <select name="kids_equipment[enabled]">
-                    <option value="0" <?php selected((int) ($row['enabled'] ?? 0), 0); ?>>No</option>
-                    <option value="1" <?php selected((int) ($row['enabled'] ?? 0), 1); ?>>Yes</option>
-                </select>
+            <label class="surfside-kids-equipment-enabled">
+                <input type="checkbox" name="kids_equipment[enabled]" value="1" <?php checked((int) ($row['enabled'] ?? 0), 1); ?>> Enabled
             </label>
         </div>
         <button class="surfside-staff-button-secondary" type="submit"><?php echo esc_html(($id ? 'Save ' : 'Add ') . $noun); ?></button>
@@ -187,13 +186,15 @@ function surfside_kids_equipment_panel($notice = '') {
         .surfside-kids-equipment-fields label{display:flex;flex-direction:column;gap:5px;font-weight:600}
         .surfside-kids-equipment-fields input,.surfside-kids-equipment-fields select{width:100%;box-sizing:border-box;padding:9px;border:1px solid #aebbc9;border-radius:7px;background:#fff;color:#071b3a}
         .surfside-kids-equipment-fields small{font-weight:400}
+        .surfside-kids-equipment-fields .surfside-kids-equipment-enabled{flex-direction:row;align-items:center;gap:9px;min-height:38px}
+        .surfside-kids-equipment-enabled input[type=checkbox]{width:19px;height:19px;margin:0;padding:0;accent-color:#0b4f9c}
         .surfside-kids-equipment-entry{border-top:1px solid #dce5ed;padding:16px 0}
         .surfside-kids-equipment-entry summary{cursor:pointer;font-weight:700;padding:5px 0}
     </style>
     <section class="surfside-staff-panel" id="surfside-kids-equipment">
         <h2>Stations &amp; Printers</h2>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
-        <p class="surfside-staff-muted">Configuration only. No Mac connection or printer health reporting is available yet. Enabled does not mean online or ready. Printer IP addresses and credentials are configured locally on the Mac.</p>
+        <p class="surfside-staff-muted">Configuration only. No Mac connection or printer health reporting is available yet. Enabled does not mean online or ready. Choose logical printer identifiers here now; the Mac will map them to physical printer IP addresses and profiles when we connect it. No macOS printer installation is required.</p>
         <?php if ($printers === null || $stations === null) : ?>
             <p role="alert">Equipment configuration could not be loaded. No changes are available.</p>
         <?php else : ?>
