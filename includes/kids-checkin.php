@@ -175,6 +175,12 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if (in_array($action, array('configure_print_service','revoke_print_service'), true)) {
+        $result = surfside_kids_handle_print_service_action($action);
+        wp_safe_redirect(add_query_arg('kids_result', $result,
+            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-service', 303);
+        exit;
+    }
     if (in_array($action, array('queue_test_print','cancel_test_print'), true)) {
         $result = surfside_kids_handle_print_queue_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
@@ -271,6 +277,11 @@ function surfside_kids_foundation_shortcode() {
         'print_busy'=>'A pending job already exists for this printer. Cancel it before creating another.',
         'print_invalid'=>'Invalid job or unavailable test printer.',
         'print_failed'=>'The queue operation could not be confirmed. Review job history before retrying.',
+        'service_saved'=>'Print service credential configured. Connect the Mac to test the heartbeat.',
+        'service_revoked'=>'Print service credential revoked.',
+        'service_invalid'=>'Choose a fresh 64-character hexadecimal token and at least one registered printer.',
+        'service_fresh_token'=>'Generate a fresh token before replacing the credential.',
+        'service_failed'=>'Credential operation could not be confirmed. Review connection settings.',
     );
     ob_start(); ?>
     <div class="surfside-staff-shell">
@@ -284,7 +295,7 @@ function surfside_kids_foundation_shortcode() {
             <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
             <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : ($installed > SURFSIDE_KIDS_SCHEMA_VERSION ? 'Newer schema — update plugin' : ($installed > 0 ? 'Upgrade required' : 'Setup required'))); ?></p>
             <p>Live check-in, family registration, attendance, pickup and printing are not available yet. Continue using KidCheck.</p>
-            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0 && strpos($result, 'equipment_') !== 0 && strpos($result, 'print_') !== 0) : ?>
+            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0 && strpos($result, 'equipment_') !== 0 && strpos($result, 'print_') !== 0 && strpos($result, 'service_') !== 0) : ?>
                 <p role="status"><?php echo esc_html($notices[$result]); ?></p>
             <?php endif; ?>
             <?php if ($configure) : ?>
@@ -296,6 +307,7 @@ function surfside_kids_foundation_shortcode() {
         <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(strpos($result, 'equipment_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if (surfside_kids_can_manage()) surfside_kids_print_queue_panel(strpos($result, 'print_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+        <?php if ($configure) surfside_kids_print_service_panel(strpos($result, 'service_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if ($operational) : ?>
             <section class="surfside-staff-panel">
                 <h2>Coming next</h2>
@@ -316,3 +328,4 @@ add_shortcode('surfside_staff_kids', 'surfside_kids_foundation_shortcode');
 require_once __DIR__ . '/kids-groups.php';
 require_once __DIR__ . '/kids-equipment.php';
 require_once __DIR__ . '/kids-print-queue.php';
+require_once __DIR__ . '/kids-print-service.php';
