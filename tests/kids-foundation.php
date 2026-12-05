@@ -91,7 +91,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -384,4 +384,138 @@ expect(surfside_kids_cancel_test_print($second),'print_invalid','future live job
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
 expect(surfside_kids_queue_test_print(str_repeat('c',32),1),'denied','disabled module denies queue action');
 expect(surfside_kids_recent_print_jobs(),null,'disabled module denies queue history');
-echo "Surfside Kids foundation, groups, equipment and print queue checks passed.\n";
+// Machine authentication is independent of a logged-in WordPress identity.
+$ssl = true;
+$option_writes = 0;
+$routes = array();
+function is_ssl() { return $GLOBALS['ssl']; }
+function update_option($key,$value,$autoload=null) {
+    $GLOBALS['options'][$key] = $value;
+    $GLOBALS['option_writes']++;
+    return true;
+}
+function delete_option($key) { unset($GLOBALS['options'][$key]); return true; }
+class WP_Error {
+    public $code;
+    public $data;
+    public function __construct($code,$message,$data) { $this->code=$code; $this->data=$data; }
+}
+function is_wp_error($value) { return $value instanceof WP_Error; }
+function rest_ensure_response($value) { return $value; }
+function register_rest_route($namespace,$route,$args) { $GLOBALS['routes'][$namespace.$route]=$args; }
+class KidsHeartbeatRequest {
+    public $header;
+    public $body;
+    public $json;
+    public function __construct($header='',$body='{"protocol_version":1}',$json=true) {
+        $this->header=$header; $this->body=$body; $this->json=$json;
+    }
+    public function get_header($name) { return $name==='authorization' ? $this->header : ''; }
+    public function get_body() { return $this->body; }
+    public function is_json_content_type() { return $this->json; }
+    public function get_json_params() { return json_decode($this->body,true); }
+    public function get_route() { return SURFSIDE_KIDS_PRINT_ROUTE; }
+}
+class KidsHeartbeatResponse {
+    public $headers = array();
+    public function header($name,$value) { $this->headers[$name]=$value; }
+}
+class KidsPrintServiceTestDatabase extends KidsPrintQueueTestDatabase {
+    public function prepare($sql,...$args) {
+        if (str_contains($sql,'WHERE slug IN')) return array('scoped_printers',$args);
+        return parent::prepare($sql,...$args);
+    }
+    public function get_results($sql,$mode) {
+        if (is_array($sql) && $sql[0]==='scoped_printers') {
+            $this->reads++;
+            return array_values(array_filter($this->rows['printers'],static function($row) use ($sql) {
+                return in_array($row['slug'],$sql[1],true);
+            }));
+        }
+        return parent::get_results($sql,$mode);
+    }
+}
+$wpdb = new KidsPrintServiceTestDatabase();
+$wpdb->rows['printers'] = array(
+    1=>array('id'=>1,'slug'=>'kids-printer-1','name'=>'Development','profile'=>'ql1110-dk1247','enabled'=>1),
+    2=>array('id'=>2,'slug'=>'kids-printer-2','name'=>'Candidate','profile'=>'ql820nwbc-dk1234','enabled'=>0),
+    3=>array('id'=>3,'slug'=>'kids-printer-3','name'=>'Not scoped','profile'=>'ql1110-dk1247','enabled'=>1),
+);
+$options[SURFSIDE_KIDS_ENABLED_OPTION]='1';
+$token = str_repeat('a',64);
+$new_token = str_repeat('b',64);
+$request = new KidsHeartbeatRequest('Bearer '.$token);
+surfside_kids_register_print_service_routes();
+expect(count($routes),1,'only heartbeat route registered');
+expect($routes['surfside/v1/kids-print-service/heartbeat']['methods'],'POST','heartbeat requires POST');
+expect($routes['surfside/v1/kids-print-service/heartbeat']['permission_callback'],'surfside_kids_print_service_permission','route requires authentication');
+$role='kids-manager';
+expect(surfside_kids_set_print_service_credential($token,array('kids-printer-1')),'denied','Kids Admin cannot provision machine credential');
+expect(surfside_kids_revoke_print_service_credential(),'denied','Kids Admin cannot revoke machine credential');
+$role='admin';
+expect(surfside_kids_set_print_service_credential('weak',array('kids-printer-1')),'service_invalid','reject malformed token');
+expect(surfside_kids_set_print_service_credential($token,array()),'service_invalid','reject empty scope');
+expect(surfside_kids_set_print_service_credential($token,array('unknown')),'service_invalid','reject unknown scope');
+$_POST=array('surfside_kids_service_nonce'=>'invalid','print_service_token'=>$token,'print_service_printers'=>array('kids-printer-1'));
+try {
+    surfside_kids_handle_print_service_action('configure_print_service');
+    throw new LogicException('Invalid credential nonce accepted');
+} catch (RuntimeException $e) {
+    expect($e->getMessage(),'403','credential form requires nonce');
+}
+expect($option_writes,0,'rejected credential requests do not write options');
+$_POST['surfside_kids_service_nonce']='valid:surfside_kids_configure_print_service';
+$_POST['print_service_printers']=array('kids-printer-2','kids-printer-1','kids-printer-1');
+expect(surfside_kids_handle_print_service_action('configure_print_service'),'service_saved','admin saves explicit scope');
+$credential = surfside_kids_print_service_credential();
+expect($credential['printers'],array('kids-printer-1','kids-printer-2'),'scope sorted and deduplicated');
+expect($credential['digest'],hash('sha256',$token),'only digest stored');
+expect(str_contains(json_encode($credential),$token),false,'plaintext not persisted');
+expect(surfside_kids_set_print_service_credential($token,array('kids-printer-3')),'service_fresh_token','scope change requires new token');
+$role='disabled';
+$logged_in=false;
+$reads=$wpdb->reads;
+$writes=$option_writes;
+expect(surfside_kids_print_service_permission(new KidsHeartbeatRequest())->data['status'],401,'missing credential rejected');
+expect(surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$new_token))->data['status'],401,'wrong credential rejected');
+$ssl=false;
+expect(surfside_kids_print_service_heartbeat($request)->data['status'],403,'insecure transport denied');
+$ssl=true;
+$options[SURFSIDE_KIDS_ENABLED_OPTION]='0';
+expect(surfside_kids_print_service_heartbeat($request)->data['status'],503,'module disabled denies heartbeat');
+$options[SURFSIDE_KIDS_ENABLED_OPTION]='1';
+expect($wpdb->reads,$reads,'failed authentication performs no equipment reads');
+expect($option_writes,$writes,'failed authentication writes no heartbeat');
+expect(surfside_kids_print_service_permission($request),true,'machine token independent of staff login');
+expect(surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$token,'{"protocol_version":2}'))->data['status'],400,'unsupported protocol rejected');
+expect(surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$token,'{"protocol_version":1,"extra":1}'))->data['status'],400,'extra fields rejected');
+expect(surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$token,'{}',false))->data['status'],400,'non-JSON request rejected');
+expect(surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$token,str_repeat(' ',1025)))->data['status'],400,'oversized body rejected');
+expect($option_writes,$writes,'invalid bodies write no heartbeat');
+$result=surfside_kids_print_service_heartbeat($request);
+expect($result['protocol_version'],1,'protocol version');
+expect($result['dispatch_enabled'],false,'dispatch remains disabled');
+expect(array_column($result['printers'],'printer_id'),array('kids-printer-1','kids-printer-2'),'only authorized printers returned');
+expect($result['printers'][1]['enabled'],false,'disabled printer reported as configuration');
+expect(array_column($result['printers'],'dispatch_supported'),array(false,false),'no printer dispatch supported');
+expect(str_contains(json_encode($result),$token),false,'token absent from API response');
+expect(str_contains(json_encode($result),$credential['digest']),false,'digest absent from API response');
+expect(isset($result['jobs']),false,'no queue jobs exposed');
+expect(is_int(surfside_kids_print_service_heartbeat_record($credential)),true,'heartbeat recorded');
+$writes=$option_writes;
+surfside_kids_print_service_heartbeat($request);
+expect($option_writes,$writes,'rapid heartbeat does not write again');
+$response=surfside_kids_print_service_no_cache(new KidsHeartbeatResponse(),null,$request);
+expect($response->headers['Cache-Control'],'private, no-store, max-age=0','response not cacheable');
+$role='admin';
+$logged_in=true;
+expect(surfside_kids_set_print_service_credential($new_token,array('kids-printer-3')),'service_saved','credential rotation');
+expect(surfside_kids_print_service_heartbeat_record(surfside_kids_print_service_credential()),null,'old generation heartbeat ignored');
+expect(surfside_kids_print_service_permission($request)->data['status'],401,'old token revoked by rotation');
+expect(surfside_kids_print_service_permission(new KidsHeartbeatRequest('Bearer '.$new_token)),true,'new token accepted');
+$options[SURFSIDE_KIDS_ENABLED_OPTION]='0';
+expect(surfside_kids_revoke_print_service_credential(),'service_revoked','admin may revoke while disabled');
+$options[SURFSIDE_KIDS_ENABLED_OPTION]='1';
+expect(surfside_kids_print_service_permission(new KidsHeartbeatRequest('Bearer '.$new_token))->data['status'],401,'revoked token rejected');
+expect(get_option(SURFSIDE_KIDS_PRINT_HEARTBEAT,false),false,'revocation clears heartbeat');
+echo "Surfside Kids foundation, groups, equipment, queue and machine authentication checks passed.\n";
