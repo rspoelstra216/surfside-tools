@@ -194,7 +194,7 @@ function surfside_kids_equipment_panel($notice = '') {
     <section class="surfside-staff-panel" id="surfside-kids-equipment">
         <h2>Stations &amp; Printers</h2>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
-        <p class="surfside-staff-muted">Configuration only. Mac connection status is shown separately; printer health reporting and dispatch are not available yet. Enabled does not mean online or ready. Choose logical printer identifiers here now; the Mac will map them to physical printer IP addresses and profiles when we connect it. No macOS printer installation is required.</p>
+        <p class="surfside-staff-muted">Configuration only. Live connection and printer observations are shown in Printer health; dispatch is not available yet. Enabled does not mean online or ready. Choose logical printer identifiers here now; the Mac will map them to physical printer IP addresses and profiles when we connect it. No macOS printer installation is required.</p>
         <?php if ($printers === null || $stations === null) : ?>
             <p role="alert">Equipment configuration could not be loaded. No changes are available.</p>
         <?php else : ?>
@@ -213,7 +213,7 @@ function surfside_kids_equipment_panel($notice = '') {
                 $assigned = $by_id[$row['printer_id'] ?? 0] ?? null; ?>
                 <details class="surfside-kids-equipment-entry">
                     <summary><?php echo esc_html($row['name']); ?> — <?php echo (int) $row['enabled'] ? 'Enabled' : 'Disabled'; ?></summary>
-                    <p><strong>Printer:</strong> <?php echo esc_html($assigned ? $assigned['name'] . ((int) $assigned['enabled'] ? ' — configured, health unknown' : ' — disabled') : 'Unassigned'); ?></p>
+                    <p><strong>Printer:</strong> <?php echo esc_html($assigned ? $assigned['name'] . ((int) $assigned['enabled'] ? ' — configured' : ' — disabled') : 'Unassigned'); ?></p>
                     <?php surfside_kids_equipment_form('stations', $row, $printers, $stations); ?>
                 </details>
             <?php endforeach; ?>
@@ -226,7 +226,7 @@ function surfside_kids_equipment_panel($notice = '') {
             <p>Register each physical printer once using a unique identifier. Assign one printer to a station; unassign it before moving it to another station.</p>
             <?php foreach ($printers as $row) : ?>
                 <details class="surfside-kids-equipment-entry">
-                    <summary><?php echo esc_html($row['name']); ?> — <?php echo (int) $row['enabled'] ? 'Enabled; health unknown' : 'Disabled'; ?></summary>
+                    <summary><?php echo esc_html($row['name']); ?> — <?php echo (int) $row['enabled'] ? 'Enabled' : 'Disabled'; ?></summary>
                     <?php surfside_kids_equipment_form('printers', $row, $printers, $stations); ?>
                 </details>
             <?php endforeach; ?>
