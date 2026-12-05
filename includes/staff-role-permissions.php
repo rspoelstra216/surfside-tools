@@ -34,8 +34,8 @@ function surfside_tools_staff_permission_definitions() {
  */
 function surfside_tools_staff_advanced_permission_definitions() {
     return array(
-        'kids_admin' => array('label'=>'Surfside Kids Administrator', 'group'=>'Events & Serving', 'description'=>'Manage children’s ministry configuration and family workflows when available.', 'default'=>false),
-        'kids_volunteer' => array('label'=>'Surfside Kids Volunteer', 'group'=>'Events & Serving', 'description'=>'Access authorized check-in and pickup operations when available.', 'default'=>false),
+        'kids_admin' => array('label'=>'Surfside Kids Administrator', 'group'=>'Surfside Kids', 'description'=>'Manage children’s ministry configuration and family workflows when available.', 'default'=>false),
+        'kids_volunteer' => array('label'=>'Surfside Kids Volunteer', 'group'=>'Surfside Kids', 'description'=>'Access authorized check-in and pickup operations when available.', 'default'=>false),
         'streaming' => array('label'=>'Streaming Configuration', 'group'=>'Messages & Media', 'description'=>'Cloudflare recording, Watch Live and Twitch settings.', 'default'=>false),
         'calendar_defaults' => array('label'=>'Calendar Defaults', 'group'=>'Events & Serving', 'description'=>'Calendar-wide behavior and suggested duration.', 'default'=>false),
         'saved_places' => array('label'=>'Saved Places Administration', 'group'=>'Events & Serving', 'description'=>'Add, hide, remove and restore saved locations.', 'default'=>false),
