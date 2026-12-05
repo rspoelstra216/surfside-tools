@@ -40,9 +40,11 @@ expect(surfside_kids_can_view_foundation(), true, 'Tools admin sees disabled set
 expect(surfside_kids_can_operate(), false, 'disabled module denies operations even to admin');
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
 expect(surfside_kids_operational(), false, 'enable without installed schema fails closed');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 2;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 1;
+expect(surfside_kids_operational(), false, 'prior schema requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 3;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 2;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -87,7 +89,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { return $nonce === 'valid' && $action === 'surfside_kids_groups'; }
+function wp_verify_nonce($nonce, $action) { return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -168,10 +170,101 @@ expect(surfside_kids_save_group(array_merge($input,array('id'=>'0','slug'=>'nurs
 expect(surfside_kids_save_group(array_merge($input,array('id'=>'0','slug'=>'Bad slug'))), 'groups_invalid', 'invalid identifier rejected');
 expect($wpdb->writes, $writes, 'invalid requests never write');
 expect(surfside_kids_save_group(array_merge($input,array('id'=>'0','slug'=>'special-event','name'=>'Special event'))), 'groups_saved', 'custom group can be created');
-expect(surfside_kids_save_group(array_merge($input,array('enabled'=>'0'))), 'groups_saved', 'existing group can be disabled');
+$unchecked = $input;
+unset($unchecked['enabled']);
+$_POST = array('surfside_kids_groups_nonce'=>'valid','kids_group'=>$unchecked);
+expect(surfside_kids_handle_group_action('save_group'), 'groups_saved', 'unchecked checkbox disables group');
 expect($wpdb->rows[1]['enabled'], 0, 'disable persists without deletion');
 expect(count($wpdb->rows), 4, 'disabled group retained');
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
 expect(surfside_kids_save_group($input), 'denied', 'disabled module blocks manager edits');
 expect(surfside_kids_groups(), null, 'disabled module blocks group reads');
-echo "Surfside Kids foundation and group configuration checks passed.\n";
+class KidsEquipmentTestDatabase {
+    public $prefix = 'fixture_';
+    public $last_error = '';
+    public $rows = array('stations'=>array(),'printers'=>array());
+    public $reads = 0;
+    public $writes = 0;
+    private function kind($table) {
+        foreach (array('stations','printers') as $kind) if (str_contains($table, 'fixture_surfside_kids_'.$kind)) return $kind;
+        throw new RuntimeException('Unexpected table');
+    }
+    public function get_charset_collate() { return ''; }
+    public function get_results($sql,$mode) {
+        $this->reads++;
+        return array_values($this->rows[$this->kind($sql)]);
+    }
+    public function prepare($sql,...$args) {
+        if ($this->kind($sql) !== 'stations' || !str_contains($sql,'ON DUPLICATE KEY UPDATE slug=slug')) throw new RuntimeException('Unsafe seed');
+        return $args;
+    }
+    public function query($args) {
+        $data = array_combine(array('slug','name','location','enabled','mode'),$args) + array('printer_id'=>null);
+        foreach ($this->rows['stations'] as $row) if ($row['slug'] === $data['slug']) return 0;
+        return $this->insert('fixture_surfside_kids_stations',$data,array());
+    }
+    public function insert($table,$data,$formats) {
+        $kind = $this->kind($table);
+        foreach ($this->rows[$kind] as $row) if ($row['slug'] === $data['slug']) return false;
+        $id = count($this->rows[$kind])+1;
+        $this->rows[$kind][$id] = array('id'=>$id)+$data;
+        $this->writes++;
+        return 1;
+    }
+    public function update($table,$data,$where,$formats,$where_formats) {
+        $kind = $this->kind($table);
+        $id = $where['id'];
+        if (!isset($this->rows[$kind][$id]) || isset($data['slug'])) return false;
+        $this->rows[$kind][$id] = array_merge($this->rows[$kind][$id],$data);
+        $this->writes++;
+        return 1;
+    }
+}
+$wpdb = new KidsEquipmentTestDatabase();
+$options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
+$role = 'kids-volunteer';
+expect(surfside_kids_equipment_rows('printers'), null, 'volunteer denied equipment reads');
+expect(surfside_kids_seed_stations(), 'denied', 'volunteer denied station seed');
+expect(surfside_kids_save_equipment('printers',array()), 'denied', 'volunteer denied writes');
+expect($wpdb->reads+$wpdb->writes,0,'no unauthorized database access');
+$role = 'kids-manager';
+$sql = implode("\n",surfside_kids_schema_sql());
+expect(str_contains($sql,'fixture_surfside_kids_printers'),true,'v2 includes printer table');
+expect(str_contains($sql,'UNIQUE KEY printer_id (printer_id)'),true,'assignment uniqueness enforced in database');
+expect(str_contains($sql,'printer_id bigint(20) unsigned DEFAULT NULL'),true,'existing stations remain unassigned');
+$_POST = array('surfside_kids_equipment_nonce'=>'invalid');
+try {
+    surfside_kids_handle_equipment_action('seed_stations');
+    throw new LogicException('Invalid nonce accepted');
+} catch (RuntimeException $e) {
+    expect($e->getMessage(),'403','equipment nonce required');
+}
+expect($wpdb->writes,0,'bad nonce does not write');
+$_POST = array('surfside_kids_equipment_nonce'=>'valid');
+expect(surfside_kids_handle_equipment_action('seed_stations'),'equipment_added','default stations added');
+expect(array_column($wpdb->rows['stations'],'slug'),array('nursery','kids-cove'),'canonical station identifiers');
+expect(array_column($wpdb->rows['stations'],'enabled'),array(0,0),'default stations disabled');
+expect(array_column($wpdb->rows['stations'],'printer_id'),array(null,null),'default stations unassigned');
+$printer = array('id'=>'0','slug'=>'nursery-printer','name'=>'Nursery printer','location'=>'Building A','enabled'=>'0','profile'=>'ql820nwbc-dk1234');
+expect(surfside_kids_save_equipment('printers',$printer),'equipment_saved','candidate printer record');
+expect(surfside_kids_save_equipment('printers',$printer),'equipment_duplicate','duplicate printer identifier denied');
+expect(surfside_kids_save_equipment('printers',array_merge($printer,array('profile'=>'unknown'))),'equipment_invalid','unknown profile denied');
+$station = array('id'=>'1','slug'=>'ignored','name'=>'Nursery station','location'=>'Building A','enabled'=>'1','mode'=>'interactive','printer_id'=>'1');
+expect(surfside_kids_save_equipment('stations',$station),'equipment_saved','station assignment saved');
+expect($wpdb->rows['stations'][1]['slug'],'nursery','station identifier immutable');
+expect($wpdb->rows['stations'][1]['printer_id'],1,'printer assigned');
+expect(surfside_kids_save_equipment('stations',array_merge($station,array('id'=>'2'))),'equipment_duplicate','second station cannot claim assigned printer');
+expect(surfside_kids_save_equipment('stations',array_merge($station,array('printer_id'=>'999'))),'equipment_invalid','unknown printer denied');
+expect(surfside_kids_save_equipment('stations',array_merge($station,array('mode'=>'unknown'))),'equipment_invalid','unknown mode denied');
+expect(surfside_kids_seed_stations(),'equipment_unchanged','station defaults idempotent');
+expect($wpdb->rows['stations'][1]['name'],'Nursery station','edited station retained');
+expect(surfside_kids_save_equipment('stations',array_merge($station,array('printer_id'=>'0'))),'equipment_saved','unassign printer');
+expect($wpdb->rows['stations'][1]['printer_id'],null,'assignment cleared');
+expect(surfside_kids_save_equipment('stations',array_merge($station,array('id'=>'2'))),'equipment_saved','printer can move after unassignment');
+expect(surfside_kids_save_equipment('printers',array_merge($printer,array('id'=>'1','enabled'=>'1'))),'equipment_saved','enable logical printer');
+expect($wpdb->rows['printers'][1]['enabled'],1,'enabled preference persisted');
+expect(surfside_kids_save_equipment('printers',array_merge($printer,array('id'=>'1'))),'equipment_saved','disable logical printer');
+expect($wpdb->rows['stations'][2]['printer_id'],1,'disabled printer retains assignment');
+$options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
+expect(surfside_kids_save_equipment('stations',$station),'denied','disabled module denies equipment write');
+echo "Surfside Kids foundation, groups and equipment checks passed.\n";
