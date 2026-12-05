@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 2;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 3;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -48,6 +48,7 @@ function surfside_kids_table_names() {
         'groups' => $wpdb->prefix . 'surfside_kids_groups',
         'stations' => $wpdb->prefix . 'surfside_kids_stations',
         'printers' => $wpdb->prefix . 'surfside_kids_printers',
+        'print_jobs' => $wpdb->prefix . 'surfside_kids_print_jobs',
     );
 }
 
@@ -92,6 +93,23 @@ function surfside_kids_schema_sql() {
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug)
         ) $collate;",
+        "CREATE TABLE {$tables['print_jobs']} (
+            job_id char(32) NOT NULL,
+            printer_id bigint(20) unsigned NOT NULL,
+            printer_slug varchar(64) NOT NULL,
+            profile varchar(64) NOT NULL,
+            kind varchar(24) NOT NULL DEFAULT 'synthetic_test',
+            label_count smallint(5) unsigned NOT NULL DEFAULT 1,
+            state varchar(24) NOT NULL DEFAULT 'queued',
+            dispatch_eligible tinyint(1) unsigned NOT NULL DEFAULT 0,
+            active_printer_id bigint(20) unsigned DEFAULT NULL,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            reason varchar(64) NOT NULL,
+            PRIMARY KEY  (job_id),
+            UNIQUE KEY active_printer_id (active_printer_id),
+            KEY created_at (created_at)
+        ) $collate;",
     );
 }
 
@@ -103,6 +121,7 @@ function surfside_kids_verify_schema() {
             'requires_label','requires_guardian_pickup','enabled','sort_order'),
         'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
         'printers' => array('id','slug','name','location','profile','enabled'),
+        'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason'),
     );
     foreach (surfside_kids_table_names() as $key => $table) {
         // Table names are constructed exclusively from WordPress's trusted prefix.
@@ -117,6 +136,11 @@ function surfside_kids_verify_schema() {
             if ((int) $index['Non_unique'] === 0) {
                 $unique[$index['Key_name']][(int) $index['Seq_in_index']] = $index['Column_name'];
             }
+        }
+        if ($key === 'print_jobs') {
+            if (($unique['PRIMARY'] ?? array()) !== array(1 => 'job_id') ||
+                ($unique['active_printer_id'] ?? array()) !== array(1 => 'active_printer_id')) return false;
+            continue;
         }
         if (($unique['PRIMARY'] ?? array()) !== array(1 => 'id') ||
             ($unique['slug'] ?? array()) !== array(1 => 'slug') ||
@@ -151,6 +175,12 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if (in_array($action, array('queue_test_print','cancel_test_print'), true)) {
+        $result = surfside_kids_handle_print_queue_action($action);
+        wp_safe_redirect(add_query_arg('kids_result', $result,
+            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-queue', 303);
+        exit;
+    }
     if (in_array($action, array('save_station','save_printer','seed_stations'), true)) {
         $result = surfside_kids_handle_equipment_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
@@ -235,6 +265,12 @@ function surfside_kids_foundation_shortcode() {
         'equipment_duplicate'=>'That identifier already exists or the printer is assigned to another station.',
         'equipment_limit'=>'The configuration limit has been reached.',
         'equipment_failed'=>'Configuration could not be saved or loaded. Review the database before retrying.',
+        'print_queued'=>'Development test job queued. No label will print until a separate live integration is implemented.',
+        'print_duplicate'=>'This request already exists; no duplicate job was created.',
+        'print_cancelled'=>'Development test job cancelled.',
+        'print_busy'=>'A pending job already exists for this printer. Cancel it before creating another.',
+        'print_invalid'=>'Invalid job or unavailable test printer.',
+        'print_failed'=>'The queue operation could not be confirmed. Review job history before retrying.',
     );
     ob_start(); ?>
     <div class="surfside-staff-shell">
@@ -248,7 +284,7 @@ function surfside_kids_foundation_shortcode() {
             <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
             <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : ($installed > SURFSIDE_KIDS_SCHEMA_VERSION ? 'Newer schema — update plugin' : ($installed > 0 ? 'Upgrade required' : 'Setup required'))); ?></p>
             <p>Live check-in, family registration, attendance, pickup and printing are not available yet. Continue using KidCheck.</p>
-            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0 && strpos($result, 'equipment_') !== 0) : ?>
+            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0 && strpos($result, 'equipment_') !== 0 && strpos($result, 'print_') !== 0) : ?>
                 <p role="status"><?php echo esc_html($notices[$result]); ?></p>
             <?php endif; ?>
             <?php if ($configure) : ?>
@@ -259,6 +295,7 @@ function surfside_kids_foundation_shortcode() {
         </section>
         <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(strpos($result, 'equipment_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+        <?php if (surfside_kids_can_manage()) surfside_kids_print_queue_panel(strpos($result, 'print_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if ($operational) : ?>
             <section class="surfside-staff-panel">
                 <h2>Coming next</h2>
@@ -278,3 +315,4 @@ function surfside_kids_foundation_shortcode() {
 add_shortcode('surfside_staff_kids', 'surfside_kids_foundation_shortcode');
 require_once __DIR__ . '/kids-groups.php';
 require_once __DIR__ . '/kids-equipment.php';
+require_once __DIR__ . '/kids-print-queue.php';
