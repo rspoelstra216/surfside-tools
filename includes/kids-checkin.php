@@ -307,12 +307,13 @@ function surfside_kids_foundation_shortcode() {
         <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(strpos($result, 'equipment_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if (surfside_kids_can_manage()) surfside_kids_print_queue_panel(strpos($result, 'print_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+        <?php if (surfside_kids_can_manage()) surfside_kids_print_health_panel(); ?>
         <?php if ($configure) surfside_kids_print_service_panel(strpos($result, 'service_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if ($operational) : ?>
             <section class="surfside-staff-panel">
                 <h2>Coming next</h2>
                 <?php if (surfside_kids_can_manage()) : ?>
-                    <p>Print service job claims, result reporting, printer health, family management and safety settings.</p>
+                    <p>Mac printer health reporting, print service job claims, result reporting, family management and safety settings.</p>
                 <?php endif; ?>
                 <?php if (surfside_kids_can_operate()) : ?>
                     <p>Service rosters, arrival, pickup verification and operational print status.</p>
@@ -329,3 +330,4 @@ require_once __DIR__ . '/kids-groups.php';
 require_once __DIR__ . '/kids-equipment.php';
 require_once __DIR__ . '/kids-print-queue.php';
 require_once __DIR__ . '/kids-print-service.php';
+require_once __DIR__ . '/kids-printer-health.php';
