@@ -88,7 +88,7 @@ function surfside_kids_save_equipment($kind, $input) {
 }
 
 function surfside_kids_station_defaults() {
-    return array('nursery'=>'Nursery Check-In', 'kids-cove'=>'Kids Cove Check-In');
+    return array('kids-station-1'=>'Kids Check In Station 1', 'kids-station-2'=>'Kids Check In Station 2');
 }
 
 function surfside_kids_seed_stations() {
@@ -136,7 +136,7 @@ function surfside_kids_equipment_form($kind, $row, $printers, $stations) {
         <div class="surfside-kids-equipment-fields">
             <label>Name <input type="text" name="kids_equipment[name]" maxlength="120" value="<?php echo esc_attr($row['name'] ?? ''); ?>" required></label>
             <?php if (!$id) : ?>
-                <label>Stable identifier <input type="text" name="kids_equipment[slug]" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="<?php echo $station ? 'nursery' : 'nursery-printer'; ?>" required>
+                <label>Stable identifier <input type="text" name="kids_equipment[slug]" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="<?php echo $station ? 'kids-station-1' : 'kids-printer-1'; ?>" required>
                     <small><?php echo $station ? 'Unique station key.' : 'Must match the Mac printer ID.'; ?> Cannot be changed later.</small></label>
             <?php else : ?>
                 <p><strong>Identifier:</strong> <?php echo esc_html($row['slug']); ?></p>
@@ -205,7 +205,7 @@ function surfside_kids_equipment_panel($notice = '') {
                     <?php wp_nonce_field('surfside_kids_equipment', 'surfside_kids_equipment_nonce'); ?>
                     <input type="hidden" name="surfside_kids_action" value="seed_stations">
                     <button class="surfside-staff-button-secondary" type="submit">Add default stations</button>
-                    <p class="surfside-staff-muted">Nursery and Kids Cove stations start disabled and unassigned.</p>
+                    <p class="surfside-staff-muted">Kids Check In Station 1 and Kids Check In Station 2 start disabled and unassigned.</p>
                 </form>
             <?php endif; ?>
             <?php foreach ($stations as $row) :
