@@ -134,7 +134,7 @@ function surfside_kids_print_queue_panel($notice = '') {
     ?>
     <section class="surfside-staff-panel" id="surfside-kids-print-queue">
         <h2>Print queue</h2>
-        <p><strong>Development only — print service not connected.</strong> Test requests validate the durable queue without using paper. Jobs created here cannot be dispatched, even after the Mac is connected. Future live tests will require a new request.</p>
+        <p><strong>Development only — dispatch disabled.</strong> Test requests validate the durable queue without using paper. Jobs created here cannot be dispatched, even after the Mac is connected. Future live tests will require a new request.</p>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
         <?php if ($printers === null || $jobs === null) : ?>
             <p role="alert">Print queue could not be loaded. No changes are available.</p>
