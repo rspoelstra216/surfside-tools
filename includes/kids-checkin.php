@@ -271,7 +271,7 @@ function surfside_kids_foundation_shortcode() {
         'equipment_duplicate'=>'That identifier already exists or the printer is assigned to another station.',
         'equipment_limit'=>'The configuration limit has been reached.',
         'equipment_failed'=>'Configuration could not be saved or loaded. Review the database before retrying.',
-        'print_queued'=>'Development test job queued. No label will print until a separate live integration is implemented.',
+        'print_queued'=>'Development test job queued. This request is not eligible for physical printing.',
         'print_duplicate'=>'This request already exists; no duplicate job was created.',
         'print_cancelled'=>'Development test job cancelled.',
         'print_busy'=>'A pending job already exists for this printer. Cancel it before creating another.',
@@ -312,7 +312,7 @@ function surfside_kids_foundation_shortcode() {
             <section class="surfside-staff-panel">
                 <h2>Coming next</h2>
                 <?php if (surfside_kids_can_manage()) : ?>
-                    <p>Print service connection, family management and safety settings.</p>
+                    <p>Print service job claims, result reporting, printer health, family management and safety settings.</p>
                 <?php endif; ?>
                 <?php if (surfside_kids_can_operate()) : ?>
                     <p>Service rosters, arrival, pickup verification and operational print status.</p>
