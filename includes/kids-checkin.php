@@ -1,0 +1,234 @@
+<?php
+/**
+ * Surfside Kids: staff-only foundation. No public routes or child records yet.
+ * Installation and module state changes are explicit, authorized staff actions.
+ */
+if (!defined('ABSPATH')) { exit; }
+
+const SURFSIDE_KIDS_SCHEMA_VERSION = 1;
+const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
+const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
+
+function surfside_kids_schema_ready() {
+    return (int) get_option(SURFSIDE_KIDS_SCHEMA_OPTION, 0) === SURFSIDE_KIDS_SCHEMA_VERSION;
+}
+
+function surfside_kids_enabled() {
+    return (string) get_option(SURFSIDE_KIDS_ENABLED_OPTION, '0') === '1';
+}
+
+function surfside_kids_operational() {
+    return surfside_kids_enabled() && surfside_kids_schema_ready();
+}
+
+function surfside_kids_can_configure_module() {
+    return surfside_tools_current_tools_role() === 'admin';
+}
+
+function surfside_kids_can_manage() {
+    return surfside_kids_operational() && surfside_tools_staff_has_permission('kids_admin');
+}
+
+function surfside_kids_can_operate() {
+    return surfside_kids_operational() && (
+        surfside_tools_staff_has_permission('kids_admin') ||
+        surfside_tools_staff_has_permission('kids_volunteer')
+    );
+}
+
+function surfside_kids_can_view_foundation() {
+    return surfside_kids_can_configure_module() ||
+        surfside_tools_staff_has_permission('kids_admin') || surfside_kids_can_operate();
+}
+
+/** Stable site-local tables. Attendance groups are not public ministry content. */
+function surfside_kids_table_names() {
+    global $wpdb;
+    return array(
+        'groups' => $wpdb->prefix . 'surfside_kids_groups',
+        'stations' => $wpdb->prefix . 'surfside_kids_stations',
+    );
+}
+
+/** First migration deliberately creates only non-family configuration tables. */
+function surfside_kids_schema_sql() {
+    global $wpdb;
+    $tables = surfside_kids_table_names();
+    $collate = $wpdb->get_charset_collate();
+    return array(
+        "CREATE TABLE {$tables['groups']} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            slug varchar(64) NOT NULL,
+            name varchar(120) NOT NULL,
+            eligibility_guidance varchar(255) NOT NULL DEFAULT '',
+            location varchar(160) NOT NULL DEFAULT '',
+            requires_label tinyint(1) unsigned NOT NULL DEFAULT 1,
+            requires_guardian_pickup tinyint(1) unsigned NOT NULL DEFAULT 1,
+            enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
+            sort_order int(11) NOT NULL DEFAULT 0,
+            PRIMARY KEY  (id),
+            UNIQUE KEY slug (slug)
+        ) $collate;",
+        "CREATE TABLE {$tables['stations']} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            slug varchar(64) NOT NULL,
+            name varchar(120) NOT NULL,
+            location varchar(160) NOT NULL DEFAULT '',
+            enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
+            mode varchar(24) NOT NULL DEFAULT 'qr_only',
+            PRIMARY KEY  (id),
+            UNIQUE KEY slug (slug)
+        ) $collate;",
+    );
+}
+
+/** Verify the installed columns and required unique indexes before recording success. */
+function surfside_kids_verify_schema() {
+    global $wpdb;
+    $expected = array(
+        'groups' => array('id','slug','name','eligibility_guidance','location',
+            'requires_label','requires_guardian_pickup','enabled','sort_order'),
+        'stations' => array('id','slug','name','location','enabled','mode'),
+    );
+    foreach (surfside_kids_table_names() as $key => $table) {
+        // Table names are constructed exclusively from WordPress's trusted prefix.
+        $columns = $wpdb->get_col("SHOW COLUMNS FROM $table", 0);
+        if ($wpdb->last_error || !is_array($columns) || array_diff($expected[$key], $columns)) {
+            return false;
+        }
+        $indexes = $wpdb->get_results("SHOW INDEX FROM $table", ARRAY_A);
+        if ($wpdb->last_error || !is_array($indexes)) return false;
+        $unique = array();
+        foreach ($indexes as $index) {
+            if ((int) $index['Non_unique'] === 0) {
+                $unique[$index['Key_name']][(int) $index['Seq_in_index']] = $index['Column_name'];
+            }
+        }
+        if (($unique['PRIMARY'] ?? array()) !== array(1 => 'id') ||
+            ($unique['slug'] ?? array()) !== array(1 => 'slug')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Only the explicit setup action calls this; never run migrations on page views. */
+function surfside_kids_install_schema() {
+    if (!surfside_kids_can_configure_module()) return false;
+    $installed = (int) get_option(SURFSIDE_KIDS_SCHEMA_OPTION, 0);
+    if ($installed > SURFSIDE_KIDS_SCHEMA_VERSION) return false;
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    foreach (surfside_kids_schema_sql() as $sql) {
+        dbDelta($sql);
+    }
+    if (!surfside_kids_verify_schema()) return false;
+    update_option(SURFSIDE_KIDS_SCHEMA_OPTION, SURFSIDE_KIDS_SCHEMA_VERSION, false);
+    return surfside_kids_schema_ready();
+}
+
+/** The existing dashboard route is the only mutation entry point. */
+function surfside_kids_handle_foundation_action() {
+    if (is_admin() || !is_page()) return;
+    $id = (int) get_queried_object_id();
+    if (!$id || trim((string) get_page_uri($id), '/') !== 'dashboard/surfside-kids') return;
+    surfside_tools_prevent_cache();
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !isset($_POST['surfside_kids_action'])) return;
+    if (!surfside_kids_can_configure_module()) {
+        wp_die('You do not have permission to configure Surfside Kids.', '', array('response'=>403));
+    }
+    $nonce = $_POST['surfside_kids_nonce'] ?? '';
+    if (!is_string($nonce) || !wp_verify_nonce(wp_unslash($nonce), 'surfside_kids_foundation')) {
+        wp_die('Invalid or expired request. Please reload the page.', '', array('response'=>403));
+    }
+    $action = $_POST['surfside_kids_action'];
+    if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
+    $action = wp_unslash($action);
+    $result = 'failed';
+    if ($action === 'install') {
+        $result = surfside_kids_install_schema() ? 'installed' : 'failed';
+    } elseif ($action === 'enable') {
+        if (surfside_kids_schema_ready()) {
+            update_option(SURFSIDE_KIDS_ENABLED_OPTION, '1', false);
+            $result = surfside_kids_enabled() ? 'enabled' : 'failed';
+        }
+    } elseif ($action === 'disable') {
+        update_option(SURFSIDE_KIDS_ENABLED_OPTION, '0', false);
+        $result = !surfside_kids_enabled() ? 'disabled' : 'failed';
+    } else {
+        wp_die('Invalid action.', '', array('response'=>400));
+    }
+    wp_safe_redirect(add_query_arg('kids_result', $result,
+        surfside_tools_staff_page_url('surfside-kids')), 303);
+    exit;
+}
+add_action('template_redirect', 'surfside_kids_handle_foundation_action', 20);
+
+function surfside_kids_foundation_button($action, $label, $primary = false) {
+    ?>
+    <form method="post" action="<?php echo esc_url(surfside_tools_staff_page_url('surfside-kids')); ?>">
+        <?php wp_nonce_field('surfside_kids_foundation', 'surfside_kids_nonce'); ?>
+        <input type="hidden" name="surfside_kids_action" value="<?php echo esc_attr($action); ?>">
+        <button type="submit" class="<?php echo $primary ? 'surfside-staff-button' : 'surfside-staff-button-secondary'; ?>"><?php echo esc_html($label); ?></button>
+    </form>
+    <?php
+}
+
+function surfside_kids_foundation_shortcode() {
+    surfside_tools_prevent_cache();
+    surfside_tools_staff_enqueue_styles();
+    if (!is_user_logged_in()) {
+        return surfside_tools_staff_login_box('Please log in to access Surfside Kids.');
+    }
+    if (!surfside_kids_can_view_foundation()) {
+        return '<p>You do not have permission to access Surfside Kids.</p>';
+    }
+    $ready = surfside_kids_schema_ready();
+    $enabled = surfside_kids_enabled();
+    $operational = surfside_kids_operational();
+    $configure = surfside_kids_can_configure_module();
+    $result = isset($_GET['kids_result']) && is_string($_GET['kids_result'])
+        ? sanitize_key(wp_unslash($_GET['kids_result'])) : '';
+    $notices = array(
+        'installed'=>'Database foundation installed. No family records or check-in sessions have been created.',
+        'enabled'=>'Development module enabled. Live check-in is not implemented.',
+        'disabled'=>'Module disabled. Existing records have been retained.',
+        'failed'=>'Setup or state change could not be confirmed. Review the database and try again if appropriate.',
+    );
+    ob_start(); ?>
+    <div class="surfside-staff-shell">
+        <section class="surfside-staff-hero">
+            <p class="surfside-staff-eyebrow">Events &amp; Serving</p>
+            <h1>Surfside Kids</h1>
+            <p class="surfside-staff-muted">Children's ministry check-in and attendance management.</p>
+        </section>
+        <section class="surfside-staff-panel">
+            <h2>Development foundation</h2>
+            <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
+            <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : 'Setup required'); ?></p>
+            <p>Live check-in, family registration, attendance, pickup and printing are not available yet. Continue using KidCheck.</p>
+            <?php if ($configure && isset($notices[$result])) : ?>
+                <p role="status"><?php echo esc_html($notices[$result]); ?></p>
+            <?php endif; ?>
+            <?php if ($configure) : ?>
+                <?php if (!$ready) surfside_kids_foundation_button('install', 'Install database foundation', true); ?>
+                <?php if ($ready && !$enabled) surfside_kids_foundation_button('enable', 'Enable development module', true); ?>
+                <?php if ($enabled) surfside_kids_foundation_button('disable', 'Disable module'); ?>
+            <?php endif; ?>
+        </section>
+        <?php if ($operational) : ?>
+            <section class="surfside-staff-panel">
+                <h2>Coming next</h2>
+                <?php if (surfside_kids_can_manage()) : ?>
+                    <p>Ministry groups, check-in stations, printer assignments, family management and safety settings.</p>
+                <?php endif; ?>
+                <?php if (surfside_kids_can_operate()) : ?>
+                    <p>Service rosters, arrival, pickup verification and operational print status.</p>
+                <?php endif; ?>
+                <p class="surfside-staff-muted">These workflows are not yet implemented.</p>
+            </section>
+        <?php endif; ?>
+    </div>
+    <?php
+    return ob_get_clean();
+}
+add_shortcode('surfside_staff_kids', 'surfside_kids_foundation_shortcode');
