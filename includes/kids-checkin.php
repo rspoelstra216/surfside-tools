@@ -219,7 +219,7 @@ function surfside_kids_foundation_shortcode() {
             <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
             <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : 'Setup required'); ?></p>
             <p>Live check-in, family registration, attendance, pickup and printing are not available yet. Continue using KidCheck.</p>
-            <?php if (isset($notices[$result]) && ((strpos($result, 'groups_') === 0 && surfside_kids_can_manage()) || (strpos($result, 'groups_') !== 0 && $configure))) : ?>
+            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0) : ?>
                 <p role="status"><?php echo esc_html($notices[$result]); ?></p>
             <?php endif; ?>
             <?php if ($configure) : ?>
@@ -228,7 +228,7 @@ function surfside_kids_foundation_shortcode() {
                 <?php if ($enabled) surfside_kids_foundation_button('disable', 'Disable module'); ?>
             <?php endif; ?>
         </section>
-        <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(); ?>
+        <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if ($operational) : ?>
             <section class="surfside-staff-panel">
                 <h2>Coming next</h2>
