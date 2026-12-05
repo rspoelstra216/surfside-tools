@@ -98,6 +98,7 @@ function surfside_tools_workspace_catalog() {
             array('label' => 'Live Slides', 'permission' => 'live_slides', 'url' => surfside_tools_staff_page_url('mobile-app/live-slides'), 'search' => 'ProPresenter slides viewer colors fonts'),
         )),
         'events' => array('title' => 'Events & Serving', 'items' => array(
+            array('label' => 'Surfside Kids', 'permission' => 'kids_landing', 'url' => surfside_tools_staff_page_url('surfside-kids'), 'search' => 'children nursery kids cove youth check-in attendance pickup printers'),
             array('label' => 'Calendar Manager', 'permission' => 'calendar', 'url' => surfside_tools_staff_page_url('calendar'), 'search' => 'events dates recurrence activities'),
             array('label' => 'Volunteer Needs', 'permission' => 'volunteers', 'url' => add_query_arg('tool', 'volunteer-needs', $engagement), 'search' => 'serving opportunities help wanted'),
             array('label' => 'Calendar Defaults', 'url' => add_query_arg('view', 'defaults', surfside_tools_staff_page_url('calendar')), 'search' => 'calendar week mode current sunday saturday next seven days duration event defaults', 'permission' => 'calendar_defaults'),
