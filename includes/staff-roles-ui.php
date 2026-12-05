@@ -23,9 +23,11 @@ function surfside_tools_role_management_handle_post() {
     }
 
     if (isset($_POST['surfside_role_remove_nonce'])) {
-        $nonce = sanitize_text_field(wp_unslash($_POST['surfside_role_remove_nonce']));
-        if (!wp_verify_nonce($nonce, 'surfside_role_remove')) return 'Security check failed.';
-        $key = sanitize_key(wp_unslash($_POST['remove_tools_role'] ?? ''));
+        $nonce = $_POST['surfside_role_remove_nonce'];
+        $key = $_POST['remove_tools_role'] ?? '';
+        if (!is_string($nonce) || !is_string($key)) return 'Security check failed.';
+        $key = sanitize_key(wp_unslash($key));
+        if (!wp_verify_nonce(wp_unslash($nonce), 'surfside_role_remove_' . $key)) return 'Security check failed.';
         $custom = surfside_tools_custom_roles();
         if (!isset($custom[$key])) return 'This role cannot be removed.';
         if (surfside_tools_custom_role_is_assigned($key)) return 'Reassign everyone using this role before removing it.';
@@ -63,6 +65,7 @@ function surfside_tools_render_role_permissions_matrix() {
     if (!surfside_tools_current_user_is_tools_admin()) return '';
     $notice = surfside_tools_role_management_handle_post();
     $roles = surfside_tools_role_definitions();
+    $custom_roles = surfside_tools_custom_roles();
     $sections = array();
     foreach (surfside_tools_staff_all_permission_definitions() as $key => $definition) {
         $definition['key'] = $key;
@@ -95,8 +98,9 @@ function surfside_tools_render_role_permissions_matrix() {
       .surfside-role-creator form{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:12px 0}
       .surfside-role-creator input{max-width:260px;padding:9px 11px;border:1px solid #aebbc9;border-radius:7px}
       .surfside-role-creator .surfside-staff-button-secondary{width:auto}
-      .surfside-role-custom-list{display:grid;gap:6px;max-width:520px}
-      .surfside-role-custom-list form{justify-content:space-between}
+      .surfside-role-matrix .surfside-role-delete{border:1px solid #a63232;border-radius:7px;background:transparent;color:#a63232;font:inherit;font-size:13px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+      .surfside-role-matrix .surfside-role-delete:hover{background:#fff0f0}
+      .surfside-role-matrix .surfside-role-delete:focus-visible{outline:2px solid #a63232;outline-offset:2px}
       .surfside-role-matrix-form{display:block!important}
     </style>
     <div class="surfside-staff-panel surfside-role-management">
@@ -148,11 +152,32 @@ function surfside_tools_render_role_permissions_matrix() {
                 <?php endforeach; ?>
               <?php endforeach; ?>
             </tbody>
+            <?php if ($custom_roles) : ?>
+              <tfoot>
+                <tr><th scope="row">Role management</th>
+                  <?php foreach ($roles as $role => $label) : ?>
+                    <td>
+                      <?php if (isset($custom_roles[$role])) : ?>
+                        <button type="submit" class="surfside-role-delete" form="surfside-delete-role-<?php echo esc_attr($role); ?>" aria-label="<?php echo esc_attr('Delete role: ' . $label); ?>">Delete Role</button>
+                      <?php else : ?>
+                        <span class="surfside-role-locked">Fixed</span>
+                      <?php endif; ?>
+                    </td>
+                  <?php endforeach; ?>
+                </tr>
+              </tfoot>
+            <?php endif; ?>
           </table>
         </div>
         <p class="surfside-staff-muted">Unchecked items are denied unless All Integrations is enabled. All people assigned to a role share its permissions.</p>
         <button class="surfside-staff-button-secondary" type="submit" style="max-width:240px">Save Role Permissions</button>
       </form>
+      <?php foreach ($custom_roles as $key => $name) : ?>
+        <form method="post" id="surfside-delete-role-<?php echo esc_attr($key); ?>" hidden onsubmit="return window.confirm('Delete this role? Everyone assigned to it must first be reassigned. Unsaved permission edits will be lost.');">
+          <input type="hidden" name="surfside_role_remove_nonce" value="<?php echo esc_attr(wp_create_nonce('surfside_role_remove_' . $key)); ?>">
+          <input type="hidden" name="remove_tools_role" value="<?php echo esc_attr($key); ?>">
+        </form>
+      <?php endforeach; ?>
       <div class="surfside-role-creator">
         <h3>Add a Role</h3>
         <form method="post">
@@ -161,19 +186,6 @@ function surfside_tools_render_role_permissions_matrix() {
           <input type="text" id="surfside-new-role" name="new_tools_role" maxlength="55" placeholder="e.g. Ministry Leader" required>
           <button class="surfside-staff-button-secondary" type="submit">Add Role</button>
         </form>
-        <?php if (surfside_tools_custom_roles()) : ?>
-          <h3>Custom Roles</h3>
-          <div class="surfside-role-custom-list">
-            <?php foreach (surfside_tools_custom_roles() as $key => $name) : ?>
-              <form method="post" onsubmit="return window.confirm('Remove this role? It must have no assigned people.');">
-                <?php wp_nonce_field('surfside_role_remove', 'surfside_role_remove_nonce'); ?>
-                <input type="hidden" name="remove_tools_role" value="<?php echo esc_attr($key); ?>">
-                <span><?php echo esc_html($name); ?></span>
-                <button class="surfside-staff-button-secondary" type="submit">Remove</button>
-              </form>
-            <?php endforeach; ?>
-          </div>
-        <?php endif; ?>
       </div>
     </div>
     <script>

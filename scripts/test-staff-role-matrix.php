@@ -17,7 +17,13 @@ function sanitize_key($v) { return strtolower(preg_replace('/[^a-z0-9_-]/i', '',
 function sanitize_title($v) { return preg_replace('/[^a-z0-9-]/', '', str_replace(' ', '-', strtolower($v))); }
 function sanitize_text_field($v) { return trim(strip_tags((string) $v)); }
 function wp_unslash($v) { return $v; }
-function wp_verify_nonce($nonce, $action) { return $nonce === 'valid'; }
+function wp_verify_nonce($nonce, $action) { return str_starts_with($action, 'surfside_role_remove_') ? $nonce === 'valid:' . $action : $nonce === 'valid'; }
+function wp_create_nonce($action) { return 'valid:' . $action; }
+function wp_nonce_field($action, $name) { echo '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr(wp_create_nonce($action)) . '">'; }
+function esc_attr($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
+function esc_html($v) { return esc_attr($v); }
+function checked($value) { if ($value) echo 'checked="checked"'; }
+function surfside_tools_get_permissions() { return $GLOBALS['role_assignments'] ?? array(); }
 function is_user_logged_in() { return $GLOBALS['role_logged_in']; }
 function current_user_can($cap) { return $cap === 'upload_files' && $GLOBALS['role_upload']; }
 function surfside_tools_current_firebase_permission() { return $GLOBALS['role_firebase']; }
@@ -88,7 +94,7 @@ verify_role(surfside_tools_staff_permission_for_route('dashboard/site-management
     'Weekly Media has separate authorization from Message Archive');
 $_GET = array();
 
-$_POST = array('surfside_role_remove_nonce'=>'valid', 'remove_tools_role'=>'calendar-editor');
+$_POST = array('surfside_role_remove_nonce'=>'valid:surfside_role_remove_calendar-editor', 'remove_tools_role'=>'calendar-editor');
 verify_role(str_contains(surfside_tools_role_management_handle_post(), 'removed'),
     'Unused custom role can be removed');
 $GLOBALS['role_firebase'] = array('role'=>'calendar-editor');
@@ -110,6 +116,32 @@ verify_role(array_keys(array_filter(surfside_tools_staff_role_permissions('kids-
 verify_role(surfside_tools_staff_role_permissions('kids-volunteer')['calendar'], 'Customized volunteer grant retained');
 verify_role(surfside_tools_staff_all_permission_definitions()['kids_admin']['group'] === 'Surfside Kids'
     && surfside_tools_staff_all_permission_definitions()['kids_volunteer']['group'] === 'Surfside Kids', 'Dedicated permission section retained');
+// Deletion controls belong to the permission table and use isolated forms.
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_POST = array();
+$html = surfside_tools_render_role_permissions_matrix();
+verify_role(substr_count($html, '>Delete Role</button>') === 2, 'Only custom columns have Delete Role');
+verify_role(str_contains($html, '<tfoot>') && !str_contains($html, 'surfside-role-custom-list'), 'Deletion appears in matrix footer, not separate list');
+verify_role(str_contains($html, 'form="surfside-delete-role-kids-admin"') && str_contains($html, 'id="surfside-delete-role-kids-admin"'), 'Delete button has its own form');
+verify_role($GLOBALS['role_options'] === $prior, 'Rendering does not change roles');
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = array('surfside_role_remove_nonce'=>'valid:surfside_role_remove_kids-admin','remove_tools_role'=>'kids-volunteer');
+verify_role(str_contains(surfside_tools_role_management_handle_post(),'Security check failed'), 'Nonce cannot delete another role');
+$_POST = array('surfside_role_remove_nonce'=>'valid:surfside_role_remove_staff','remove_tools_role'=>'staff');
+verify_role(str_contains(surfside_tools_role_management_handle_post(),'cannot be removed'), 'Built-in Staff cannot be deleted');
+$_POST = array('surfside_role_remove_nonce'=>'valid:surfside_role_remove_admin','remove_tools_role'=>'admin');
+verify_role(str_contains(surfside_tools_role_management_handle_post(),'cannot be removed'), 'Built-in Admin cannot be deleted');
+$GLOBALS['role_assignments'] = array(array('role'=>'kids-volunteer'));
+$_POST = array('surfside_role_remove_nonce'=>'valid:surfside_role_remove_kids-volunteer','remove_tools_role'=>'kids-volunteer');
+verify_role(str_contains(surfside_tools_role_management_handle_post(),'Reassign everyone'), 'Assigned custom role cannot be deleted');
+verify_role($GLOBALS['role_options'] === $prior, 'Rejected delete requests preserve roles and grants');
+$GLOBALS['role_assignments'] = array();
+$GLOBALS['role_firebase'] = array('role'=>'staff');
+verify_role(surfside_tools_role_management_handle_post() === '', 'Non-admin cannot delete role');
+$GLOBALS['role_firebase'] = array('role'=>'admin');
+verify_role(str_contains(surfside_tools_role_management_handle_post(),'removed'), 'Unassigned custom role can be deleted');
+verify_role(!surfside_tools_role_is_assignable('kids-volunteer'), 'Deleted role no longer assignable');
+verify_role(surfside_tools_staff_role_permissions('kids-admin') === array_merge(array_fill_keys(array_keys(surfside_tools_staff_all_permission_definitions()),false),array('kids_admin'=>true,'kids_volunteer'=>true)), 'Other custom grants remain intact');
 $GLOBALS['role_logged_in'] = false;
 $GLOBALS['role_firebase'] = array('role'=>'admin');
 verify_role(!surfside_tools_staff_has_permission('staff_access'), 'Signed-out users never inherit Admin');
