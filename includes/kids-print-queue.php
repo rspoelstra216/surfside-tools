@@ -27,11 +27,12 @@ function surfside_kids_recent_print_jobs() {
     if (!surfside_kids_can_manage()) return null;
     global $wpdb;
     $table = surfside_kids_table_names()['print_jobs'];
-    $rows = $wpdb->get_results("SELECT * FROM $table ORDER BY created_at DESC, job_id DESC LIMIT 50", ARRAY_A);
+    $rows = $wpdb->get_results("SELECT * FROM $table ORDER BY (active_printer_id IS NOT NULL) DESC, created_at DESC, job_id DESC LIMIT 150", ARRAY_A);
     return $wpdb->last_error || !is_array($rows) ? null : $rows;
 }
 
 function surfside_kids_pending_print_job($printer_id) {
+    if (!surfside_kids_can_manage()) return null;
     global $wpdb;
     $table = surfside_kids_table_names()['print_jobs'];
     return $wpdb->get_row($wpdb->prepare("SELECT job_id FROM $table WHERE active_printer_id = %d", $printer_id), ARRAY_A);
@@ -154,7 +155,7 @@ function surfside_kids_print_queue_panel($notice = '') {
                 </form>
             <?php endif; ?>
             <h3>Recent jobs</h3>
-            <p class="surfside-staff-muted">Latest 50 requests. Timestamps are UTC. One pending test per printer; cancel it before queuing another. No automatic retries.</p>
+            <p class="surfside-staff-muted">Pending requests first, followed by recent history (up to 150 requests). Timestamps are UTC. One pending test per printer; cancel it before queuing another. No automatic retries.</p>
             <?php if (!$jobs) : ?><p>No print requests yet.</p><?php endif; ?>
             <?php foreach ($jobs as $job) : ?>
                 <div style="border-top:1px solid #dce5ed;padding:12px 0">
