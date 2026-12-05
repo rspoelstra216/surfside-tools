@@ -11,6 +11,8 @@ function get_option($key, $default = false) {
 function is_user_logged_in() { return $GLOBALS['logged_in']; }
 function current_user_can($key) { return $GLOBALS['logged_in'] && $key === 'upload_files'; }
 function sanitize_key($value) { return preg_replace('/[^a-z0-9_-]/', '', strtolower($value)); }
+// WordPress sanitizes custom role labels; this standalone fixture uses plain text.
+function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
 function surfside_tools_current_firebase_permission() { return array('role'=>$GLOBALS['role']); }
 function add_action(...$args) {}
 function add_filter(...$args) {}
