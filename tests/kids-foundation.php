@@ -15,8 +15,11 @@ function surfside_tools_current_firebase_permission() { return array('role'=>$GL
 function add_action(...$args) {}
 function add_filter(...$args) {}
 function add_shortcode(...$args) {}
+function surfside_tools_staff_page_url($path) { return '/dashboard/' . $path; }
+function add_query_arg($key, $value, $url) { return $url . '?' . $key . '=' . $value; }
 require __DIR__ . '/../includes/staff-role-permissions.php';
 require __DIR__ . '/../includes/kids-checkin.php';
+require __DIR__ . '/../includes/staff-workspace-navigation.php';
 function expect($value, $expected, $label) {
     if ($value !== $expected) {
         fwrite(STDERR, "FAIL: $label\n");
@@ -64,4 +67,19 @@ $logged_in = false;
 $role = 'admin';
 expect(surfside_kids_can_configure_module(), false, 'logged-out admin denied');
 expect(surfside_tools_staff_permission_for_route('dashboard/surfside-kids'), 'kids_landing', 'route permission');
+$logged_in = true;
+$role = 'admin';
+$catalog = surfside_tools_workspace_catalog();
+expect(isset($catalog['kids']), true, 'Kids has a top-level dashboard card');
+expect($catalog['kids']['url'], '/dashboard/surfside-kids', 'Kids card links to existing workspace');
+expect(count($catalog['kids']['items']), 1, 'One Kids entry at foundation stage');
+foreach ($catalog['events']['items'] as $item) {
+    expect(($item['permission'] ?? '') === 'kids_landing', false, 'Kids not nested under Events & Serving');
+}
+$role = 'staff';
+expect(isset(surfside_tools_workspace_catalog()['kids']), false, 'Unassigned staff has no Kids card');
+$role = 'kids-volunteer';
+expect(isset(surfside_tools_workspace_catalog()['kids']), false, 'Disabled module hides volunteer card');
+$options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
+expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module shows volunteer card');
 echo "Surfside Kids foundation checks passed.\n";
