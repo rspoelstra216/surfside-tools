@@ -133,6 +133,15 @@ function surfside_kids_handle_foundation_action() {
     if (!$id || trim((string) get_page_uri($id), '/') !== 'dashboard/surfside-kids') return;
     surfside_tools_prevent_cache();
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !isset($_POST['surfside_kids_action'])) return;
+    $action = $_POST['surfside_kids_action'];
+    if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
+    $action = wp_unslash($action);
+    if (in_array($action, array('seed_groups','save_group'), true)) {
+        $result = surfside_kids_handle_group_action($action);
+        wp_safe_redirect(add_query_arg('kids_result', $result,
+            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-groups', 303);
+        exit;
+    }
     if (!surfside_kids_can_configure_module()) {
         wp_die('You do not have permission to configure Surfside Kids.', '', array('response'=>403));
     }
@@ -140,9 +149,6 @@ function surfside_kids_handle_foundation_action() {
     if (!is_string($nonce) || !wp_verify_nonce(wp_unslash($nonce), 'surfside_kids_foundation')) {
         wp_die('Invalid or expired request. Please reload the page.', '', array('response'=>403));
     }
-    $action = $_POST['surfside_kids_action'];
-    if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
-    $action = wp_unslash($action);
     $result = 'failed';
     if ($action === 'install') {
         $result = surfside_kids_install_schema() ? 'installed' : 'failed';
@@ -193,6 +199,13 @@ function surfside_kids_foundation_shortcode() {
         'enabled'=>'Development module enabled. Live check-in is not implemented.',
         'disabled'=>'Module disabled. Existing records have been retained.',
         'failed'=>'Setup or state change could not be confirmed. Review the database and try again if appropriate.',
+        'groups_added'=>'Missing default groups added.',
+        'groups_unchanged'=>'Default groups already exist. No changes made.',
+        'groups_saved'=>'Ministry group saved.',
+        'groups_invalid'=>'Invalid group fields. Review the form and try again.',
+        'groups_duplicate'=>'That group identifier already exists.',
+        'groups_limit'=>'The maximum of 100 groups has been reached.',
+        'groups_failed'=>'Group configuration could not be saved or loaded. Review the database before retrying.',
     );
     ob_start(); ?>
     <div class="surfside-staff-shell">
@@ -206,7 +219,7 @@ function surfside_kids_foundation_shortcode() {
             <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
             <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : 'Setup required'); ?></p>
             <p>Live check-in, family registration, attendance, pickup and printing are not available yet. Continue using KidCheck.</p>
-            <?php if ($configure && isset($notices[$result])) : ?>
+            <?php if (isset($notices[$result]) && ((strpos($result, 'groups_') === 0 && surfside_kids_can_manage()) || (strpos($result, 'groups_') !== 0 && $configure))) : ?>
                 <p role="status"><?php echo esc_html($notices[$result]); ?></p>
             <?php endif; ?>
             <?php if ($configure) : ?>
@@ -215,11 +228,12 @@ function surfside_kids_foundation_shortcode() {
                 <?php if ($enabled) surfside_kids_foundation_button('disable', 'Disable module'); ?>
             <?php endif; ?>
         </section>
+        <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(); ?>
         <?php if ($operational) : ?>
             <section class="surfside-staff-panel">
                 <h2>Coming next</h2>
                 <?php if (surfside_kids_can_manage()) : ?>
-                    <p>Ministry groups, check-in stations, printer assignments, family management and safety settings.</p>
+                    <p>Check-in stations, printer assignments, family management and safety settings.</p>
                 <?php endif; ?>
                 <?php if (surfside_kids_can_operate()) : ?>
                     <p>Service rosters, arrival, pickup verification and operational print status.</p>
@@ -232,3 +246,4 @@ function surfside_kids_foundation_shortcode() {
     return ob_get_clean();
 }
 add_shortcode('surfside_staff_kids', 'surfside_kids_foundation_shortcode');
+require_once __DIR__ . '/kids-groups.php';
