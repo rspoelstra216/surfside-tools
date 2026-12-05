@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION = 4;
+const SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION = 5;
 const SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_OPTION = 'surfside_tools_staff_pages_schema';
 
 /**
@@ -47,6 +47,12 @@ function surfside_tools_staff_page_definitions() {
             'title' => 'Staff Login',
             'slug' => 'login',
             'content' => '[surfside_firebase_staff_login]',
+            'parent' => 'dashboard',
+        ),
+        'surfside-kids' => array(
+            'title' => 'Surfside Kids',
+            'slug' => 'surfside-kids',
+            'content' => '[surfside_staff_kids]',
             'parent' => 'dashboard',
         ),
         'weekly-update' => array(
