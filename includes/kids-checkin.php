@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 1;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 2;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -47,10 +47,11 @@ function surfside_kids_table_names() {
     return array(
         'groups' => $wpdb->prefix . 'surfside_kids_groups',
         'stations' => $wpdb->prefix . 'surfside_kids_stations',
+        'printers' => $wpdb->prefix . 'surfside_kids_printers',
     );
 }
 
-/** First migration deliberately creates only non-family configuration tables. */
+/** Additive configuration schema; no family or attendance records. */
 function surfside_kids_schema_sql() {
     global $wpdb;
     $tables = surfside_kids_table_names();
@@ -76,6 +77,18 @@ function surfside_kids_schema_sql() {
             location varchar(160) NOT NULL DEFAULT '',
             enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
             mode varchar(24) NOT NULL DEFAULT 'qr_only',
+            printer_id bigint(20) unsigned DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY slug (slug),
+            UNIQUE KEY printer_id (printer_id)
+        ) $collate;",
+        "CREATE TABLE {$tables['printers']} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            slug varchar(64) NOT NULL,
+            name varchar(120) NOT NULL,
+            location varchar(160) NOT NULL DEFAULT '',
+            profile varchar(64) NOT NULL,
+            enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug)
         ) $collate;",
@@ -88,7 +101,8 @@ function surfside_kids_verify_schema() {
     $expected = array(
         'groups' => array('id','slug','name','eligibility_guidance','location',
             'requires_label','requires_guardian_pickup','enabled','sort_order'),
-        'stations' => array('id','slug','name','location','enabled','mode'),
+        'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
+        'printers' => array('id','slug','name','location','profile','enabled'),
     );
     foreach (surfside_kids_table_names() as $key => $table) {
         // Table names are constructed exclusively from WordPress's trusted prefix.
@@ -105,7 +119,8 @@ function surfside_kids_verify_schema() {
             }
         }
         if (($unique['PRIMARY'] ?? array()) !== array(1 => 'id') ||
-            ($unique['slug'] ?? array()) !== array(1 => 'slug')) {
+            ($unique['slug'] ?? array()) !== array(1 => 'slug') ||
+            ($key === 'stations' && ($unique['printer_id'] ?? array()) !== array(1 => 'printer_id'))) {
             return false;
         }
     }
@@ -136,6 +151,12 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if (in_array($action, array('save_station','save_printer','seed_stations'), true)) {
+        $result = surfside_kids_handle_equipment_action($action);
+        wp_safe_redirect(add_query_arg('kids_result', $result,
+            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-equipment', 303);
+        exit;
+    }
     if (in_array($action, array('seed_groups','save_group'), true)) {
         $result = surfside_kids_handle_group_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
@@ -189,13 +210,14 @@ function surfside_kids_foundation_shortcode() {
         return '<p>You do not have permission to access Surfside Kids.</p>';
     }
     $ready = surfside_kids_schema_ready();
+    $installed = (int) get_option(SURFSIDE_KIDS_SCHEMA_OPTION, 0);
     $enabled = surfside_kids_enabled();
     $operational = surfside_kids_operational();
     $configure = surfside_kids_can_configure_module();
     $result = isset($_GET['kids_result']) && is_string($_GET['kids_result'])
         ? sanitize_key(wp_unslash($_GET['kids_result'])) : '';
     $notices = array(
-        'installed'=>'Database foundation installed. No family records or check-in sessions have been created.',
+        'installed'=>'Database foundation is up to date. Existing configuration is retained.',
         'enabled'=>'Development module enabled. Live check-in is not implemented.',
         'disabled'=>'Module disabled. Existing records have been retained.',
         'failed'=>'Setup or state change could not be confirmed. Review the database and try again if appropriate.',
@@ -206,6 +228,13 @@ function surfside_kids_foundation_shortcode() {
         'groups_duplicate'=>'That group identifier already exists.',
         'groups_limit'=>'The maximum of 100 groups has been reached.',
         'groups_failed'=>'Group configuration could not be saved or loaded. Review the database before retrying.',
+        'equipment_saved'=>'Configuration saved.',
+        'equipment_added'=>'Missing default stations added.',
+        'equipment_unchanged'=>'Default stations already exist.',
+        'equipment_invalid'=>'Invalid configuration. Review the fields and try again.',
+        'equipment_duplicate'=>'That identifier already exists or the printer is assigned to another station.',
+        'equipment_limit'=>'The configuration limit has been reached.',
+        'equipment_failed'=>'Configuration could not be saved or loaded. Review the database before retrying.',
     );
     ob_start(); ?>
     <div class="surfside-staff-shell">
@@ -217,23 +246,24 @@ function surfside_kids_foundation_shortcode() {
         <section class="surfside-staff-panel">
             <h2>Development foundation</h2>
             <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
-            <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : 'Setup required'); ?></p>
+            <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : ($installed > SURFSIDE_KIDS_SCHEMA_VERSION ? 'Newer schema — update plugin' : ($installed > 0 ? 'Upgrade required' : 'Setup required'))); ?></p>
             <p>Live check-in, family registration, attendance, pickup and printing are not available yet. Continue using KidCheck.</p>
-            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0) : ?>
+            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0 && strpos($result, 'equipment_') !== 0) : ?>
                 <p role="status"><?php echo esc_html($notices[$result]); ?></p>
             <?php endif; ?>
             <?php if ($configure) : ?>
-                <?php if (!$ready) surfside_kids_foundation_button('install', 'Install database foundation', true); ?>
+                <?php if (!$ready && $installed < SURFSIDE_KIDS_SCHEMA_VERSION) surfside_kids_foundation_button('install', $installed > 0 ? 'Upgrade database foundation' : 'Install database foundation', true); ?>
                 <?php if ($ready && !$enabled) surfside_kids_foundation_button('enable', 'Enable development module', true); ?>
                 <?php if ($enabled) surfside_kids_foundation_button('disable', 'Disable module'); ?>
             <?php endif; ?>
         </section>
         <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+        <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(strpos($result, 'equipment_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php if ($operational) : ?>
             <section class="surfside-staff-panel">
                 <h2>Coming next</h2>
                 <?php if (surfside_kids_can_manage()) : ?>
-                    <p>Check-in stations, printer assignments, family management and safety settings.</p>
+                    <p>Print service connection, family management and safety settings.</p>
                 <?php endif; ?>
                 <?php if (surfside_kids_can_operate()) : ?>
                     <p>Service rosters, arrival, pickup verification and operational print status.</p>
@@ -247,3 +277,4 @@ function surfside_kids_foundation_shortcode() {
 }
 add_shortcode('surfside_staff_kids', 'surfside_kids_foundation_shortcode');
 require_once __DIR__ . '/kids-groups.php';
+require_once __DIR__ . '/kids-equipment.php';

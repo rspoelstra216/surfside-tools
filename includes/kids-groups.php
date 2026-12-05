@@ -99,6 +99,8 @@ function surfside_kids_handle_group_action($action) {
     if ($action === 'seed_groups') return surfside_kids_add_default_groups();
     if ($action === 'save_group') {
         $input = isset($_POST['kids_group']) && is_array($_POST['kids_group']) ? wp_unslash($_POST['kids_group']) : array();
+        // An unchecked HTML checkbox is omitted from the POST body.
+        if (!array_key_exists('enabled', $input)) $input['enabled'] = '0';
         return surfside_kids_save_group($input);
     }
     wp_die('Invalid action.', '', array('response'=>400));
@@ -133,14 +135,17 @@ function surfside_kids_group_form($row) {
             <label>Display order
                 <input type="number" name="kids_group[sort_order]" min="0" max="9999" step="1" value="<?php echo esc_attr($row['sort_order'] ?? 40); ?>" required>
             </label>
-            <?php foreach (array('requires_label'=>'Child label required','requires_guardian_pickup'=>'Verified guardian pickup required','enabled'=>'Group enabled') as $key=>$label) : ?>
+            <?php foreach (array('requires_label'=>'Child label required','requires_guardian_pickup'=>'Verified guardian pickup required') as $key=>$label) : ?>
                 <label><?php echo esc_html($label); ?>
                     <select name="kids_group[<?php echo esc_attr($key); ?>]">
-                        <option value="1" <?php selected((int) ($row[$key] ?? ($key === 'enabled' ? 0 : 1)), 1); ?>>Yes</option>
+                        <option value="1" <?php selected((int) ($row[$key] ?? 1), 1); ?>>Yes</option>
                         <option value="0" <?php selected((int) ($row[$key] ?? ($key === 'enabled' ? 0 : 1)), 0); ?>>No</option>
                     </select>
                 </label>
             <?php endforeach; ?>
+            <label class="surfside-kids-enabled">
+                <input type="checkbox" name="kids_group[enabled]" value="1" <?php checked((int) ($row['enabled'] ?? 0), 1); ?>> Enabled
+            </label>
         </div>
         <button class="surfside-staff-button-secondary" type="submit"><?php echo $id ? 'Save group' : 'Add group'; ?></button>
     </form>
@@ -156,6 +161,8 @@ function surfside_kids_groups_panel($notice = '') {
         .surfside-kids-group-fields label{display:flex;flex-direction:column;gap:5px;font-weight:600}
         .surfside-kids-group-fields input,.surfside-kids-group-fields select{width:100%;box-sizing:border-box;padding:9px;border:1px solid #aebbc9;border-radius:7px;background:#fff;color:#071b3a}
         .surfside-kids-group-fields small{font-weight:400}
+        .surfside-kids-group-fields .surfside-kids-enabled{flex-direction:row;align-items:center;gap:9px;min-height:38px}
+        .surfside-kids-enabled input[type=checkbox]{width:19px;height:19px;margin:0;padding:0;accent-color:#0b4f9c}
         .surfside-kids-group-entry{border-top:1px solid #dce5ed;padding:16px 0}
         .surfside-kids-group-entry summary{cursor:pointer;font-weight:700;padding:5px 0}
     </style>

@@ -95,25 +95,21 @@ $GLOBALS['role_firebase'] = array('role'=>'calendar-editor');
 verify_role(!surfside_tools_role_is_assignable('calendar-editor'), 'Removed role becomes inactive');
 verify_role(!surfside_tools_staff_has_permission('calendar'), 'Removed role fails closed');
 
-// Explicit Kids presets preserve the existing permission matrix and assignments.
-$GLOBALS['role_firebase'] = array('role'=>'staff');
-verify_role(surfside_tools_create_kids_role_presets() === 'Permission denied.', 'Non-admin cannot create presets');
+// Previously created Kids roles remain ordinary custom roles; no migration or writes.
+$GLOBALS['role_options']['surfside_tools_custom_roles'] = array('kids-admin'=>'Kids Admin','kids-volunteer'=>'Kids Volunteer');
+$GLOBALS['role_options']['surfside_tools_role_matrix']['kids-admin'] = array('kids_admin'=>true,'kids_volunteer'=>true);
+$GLOBALS['role_options']['surfside_tools_role_matrix']['kids-volunteer'] = array('kids_volunteer'=>true,'calendar'=>true);
 $GLOBALS['role_firebase'] = array('role'=>'admin');
-$_POST = array('surfside_kids_role_presets_nonce'=>'invalid');
-verify_role(str_contains(surfside_tools_role_management_handle_post(), 'Security check failed'), 'Preset requires nonce');
-$prior = $GLOBALS['role_options']['surfside_tools_role_matrix'];
+$prior = $GLOBALS['role_options'];
 $_POST = array('surfside_kids_role_presets_nonce'=>'valid');
-verify_role(str_contains(surfside_tools_role_management_handle_post(), 'presets added'), 'Admin explicitly creates presets');
-verify_role(surfside_tools_role_definitions()['kids-admin'] === 'Kids Admin', 'Admin preset becomes assignable');
-verify_role(surfside_tools_role_definitions()['kids-volunteer'] === 'Kids Volunteer', 'Volunteer preset becomes assignable');
-verify_role($GLOBALS['role_options']['surfside_tools_role_matrix']['staff'] === $prior['staff'], 'Existing Staff grants unchanged');
-verify_role(array_keys(array_filter(surfside_tools_staff_role_permissions('kids-admin'))) === array('kids_admin','kids_volunteer'), 'Admin preset grants only Kids permissions');
-verify_role(array_keys(array_filter(surfside_tools_staff_role_permissions('kids-volunteer'))) === array('kids_volunteer'), 'Volunteer preset grants only operational permission');
+verify_role(surfside_tools_role_management_handle_post() === '', 'Retired preset action cannot mutate roles');
+verify_role($GLOBALS['role_options'] === $prior, 'Saved role definitions and grants preserved');
+verify_role(surfside_tools_role_definitions()['kids-admin'] === 'Kids Admin', 'Existing Kids Admin remains assignable');
+verify_role(surfside_tools_role_definitions()['kids-volunteer'] === 'Kids Volunteer', 'Existing Kids Volunteer remains assignable');
+verify_role(array_keys(array_filter(surfside_tools_staff_role_permissions('kids-admin'))) === array('kids_admin','kids_volunteer'), 'Existing admin grants retained');
+verify_role(surfside_tools_staff_role_permissions('kids-volunteer')['calendar'], 'Customized volunteer grant retained');
 verify_role(surfside_tools_staff_all_permission_definitions()['kids_admin']['group'] === 'Surfside Kids'
-    && surfside_tools_staff_all_permission_definitions()['kids_volunteer']['group'] === 'Surfside Kids', 'Dedicated permission section');
-$GLOBALS['role_options']['surfside_tools_role_matrix']['kids-volunteer']['calendar'] = true;
-verify_role(str_contains(surfside_tools_create_kids_role_presets(), 'already exist'), 'Repeated setup is idempotent');
-verify_role(surfside_tools_staff_role_permissions('kids-volunteer')['calendar'], 'Customized preset is not overwritten');
+    && surfside_tools_staff_all_permission_definitions()['kids_volunteer']['group'] === 'Surfside Kids', 'Dedicated permission section retained');
 $GLOBALS['role_logged_in'] = false;
 $GLOBALS['role_firebase'] = array('role'=>'admin');
 verify_role(!surfside_tools_staff_has_permission('staff_access'), 'Signed-out users never inherit Admin');

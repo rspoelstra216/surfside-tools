@@ -5,51 +5,8 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-/** Explicit least-privilege presets; these are ordinary editable custom roles. */
-function surfside_tools_kids_role_presets() {
-    return array(
-        'kids-admin'=>array('label'=>'Kids Admin', 'permissions'=>array('kids_admin','kids_volunteer')),
-        'kids-volunteer'=>array('label'=>'Kids Volunteer', 'permissions'=>array('kids_volunteer')),
-    );
-}
-
-function surfside_tools_create_kids_role_presets() {
-    if (!surfside_tools_current_user_is_tools_admin()) return 'Permission denied.';
-    $custom = surfside_tools_custom_roles();
-    $existing = surfside_tools_role_definitions();
-    $missing = array_diff_key(surfside_tools_kids_role_presets(), $existing);
-    if (!$missing) return 'Kids roles already exist. Existing permissions were not changed.';
-    if (count($custom) + count($missing) > 12) return 'Not enough custom role slots. No roles were added.';
-    // Refuse to revive stale identity assignments or permission entries under reused slugs.
-    foreach ($missing as $key => $preset) {
-        if (surfside_tools_custom_role_is_assigned($key)) return 'A Kids role identifier has an existing assignment. Review Staff Access first.';
-        foreach ($existing as $label) {
-            if (strcasecmp($label, $preset['label']) === 0) return 'A role with this name already exists. Review Staff Access first.';
-        }
-    }
-    $matrix = get_option('surfside_tools_role_matrix', array());
-    if (!is_array($matrix)) return 'Role matrix is invalid. No roles were added.';
-    foreach ($missing as $key => $preset) {
-        if (array_key_exists($key, $matrix)) return 'A Kids role identifier has saved permissions. Review Staff Access first.';
-        $custom[$key] = $preset['label'];
-        $matrix[$key] = array_fill_keys(array_keys(surfside_tools_staff_all_permission_definitions()), false);
-        foreach ($preset['permissions'] as $permission) $matrix[$key][$permission] = true;
-    }
-    // Store the explicit grants before making the new roles assignable.
-    update_option('surfside_tools_role_matrix', $matrix, false);
-    if (get_option('surfside_tools_role_matrix', array()) !== $matrix) return 'Could not save role permissions. No roles were added.';
-    update_option('surfside_tools_custom_roles', $custom, false);
-    if (surfside_tools_custom_roles() !== $custom) return 'Could not finish adding roles. Review Staff Access before retrying.';
-    return 'Kids role presets added. Assign them to people explicitly after review.';
-}
-
 function surfside_tools_role_management_handle_post() {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !surfside_tools_current_user_is_tools_admin()) return '';
-    if (isset($_POST['surfside_kids_role_presets_nonce'])) {
-        $nonce = $_POST['surfside_kids_role_presets_nonce'];
-        if (!is_string($nonce) || !wp_verify_nonce(wp_unslash($nonce), 'surfside_kids_role_presets')) return 'Security check failed.';
-        return surfside_tools_create_kids_role_presets();
-    }
     if (isset($_POST['surfside_role_add_nonce'])) {
         $nonce = sanitize_text_field(wp_unslash($_POST['surfside_role_add_nonce']));
         if (!wp_verify_nonce($nonce, 'surfside_role_add')) return 'Security check failed.';
@@ -204,14 +161,6 @@ function surfside_tools_render_role_permissions_matrix() {
           <input type="text" id="surfside-new-role" name="new_tools_role" maxlength="55" placeholder="e.g. Ministry Leader" required>
           <button class="surfside-staff-button-secondary" type="submit">Add Role</button>
         </form>
-        <?php if (array_diff_key(surfside_tools_kids_role_presets(), surfside_tools_role_definitions())) : ?>
-          <h3>Surfside Kids role presets</h3>
-          <p class="surfside-staff-muted">Create Kids Admin and Kids Volunteer as editable custom roles with only their recommended Kids permissions. Existing roles and people are unchanged.</p>
-          <form method="post">
-            <?php wp_nonce_field('surfside_kids_role_presets', 'surfside_kids_role_presets_nonce'); ?>
-            <button class="surfside-staff-button-secondary" type="submit">Add Kids roles</button>
-          </form>
-        <?php endif; ?>
         <?php if (surfside_tools_custom_roles()) : ?>
           <h3>Custom Roles</h3>
           <div class="surfside-role-custom-list">
