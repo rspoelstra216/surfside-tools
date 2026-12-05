@@ -197,7 +197,7 @@ function surfside_kids_foundation_shortcode() {
     ob_start(); ?>
     <div class="surfside-staff-shell">
         <section class="surfside-staff-hero">
-            <p class="surfside-staff-eyebrow">Events &amp; Serving</p>
+            <p class="surfside-staff-eyebrow">Children’s Ministry</p>
             <h1>Surfside Kids</h1>
             <p class="surfside-staff-muted">Children's ministry check-in and attendance management.</p>
         </section>
