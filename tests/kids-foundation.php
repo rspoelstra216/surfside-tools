@@ -287,7 +287,7 @@ class KidsPrintQueueTestDatabase extends KidsEquipmentTestDatabase {
     public function get_results($sql,$mode) {
         if (str_contains($sql,'fixture_surfside_kids_print_jobs')) {
             $this->reads++;
-            return array_slice(array_reverse(array_values($this->jobs)),0,50);
+            return array_slice(array_reverse(array_values($this->jobs)),0,150);
         }
         return parent::get_results($sql,$mode);
     }
