@@ -147,7 +147,7 @@ function surfside_kids_group_form($row) {
     <?php
 }
 
-function surfside_kids_groups_panel() {
+function surfside_kids_groups_panel($notice = '') {
     if (!surfside_kids_can_manage()) return;
     $rows = surfside_kids_groups();
     ?>
@@ -161,6 +161,7 @@ function surfside_kids_groups_panel() {
     </style>
     <section class="surfside-staff-panel" id="surfside-kids-groups">
         <h2>Ministry groups</h2>
+        <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
         <p class="surfside-staff-muted">Configure attendance groups independently of public ministry listings. Age and grade guidance is informational. Changes do not activate live check-in, and service schedules will be managed separately.</p>
         <?php if ($rows === null) : ?>
             <p role="alert">Group configuration could not be loaded. No changes are available.</p>
