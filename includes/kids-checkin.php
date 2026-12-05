@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 3;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 4;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -106,7 +106,10 @@ function surfside_kids_schema_sql() {
             created_at datetime NOT NULL,
             updated_at datetime NOT NULL,
             reason varchar(64) NOT NULL,
+            claim_id char(32) DEFAULT NULL,
+            claim_generation char(32) DEFAULT NULL,
             PRIMARY KEY  (job_id),
+            UNIQUE KEY claim_id (claim_id),
             UNIQUE KEY active_printer_id (active_printer_id),
             KEY created_at (created_at)
         ) $collate;",
@@ -121,7 +124,7 @@ function surfside_kids_verify_schema() {
             'requires_label','requires_guardian_pickup','enabled','sort_order'),
         'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
         'printers' => array('id','slug','name','location','profile','enabled'),
-        'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason'),
+        'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation'),
     );
     foreach (surfside_kids_table_names() as $key => $table) {
         // Table names are constructed exclusively from WordPress's trusted prefix.
@@ -139,7 +142,8 @@ function surfside_kids_verify_schema() {
         }
         if ($key === 'print_jobs') {
             if (($unique['PRIMARY'] ?? array()) !== array(1 => 'job_id') ||
-                ($unique['active_printer_id'] ?? array()) !== array(1 => 'active_printer_id')) return false;
+                ($unique['active_printer_id'] ?? array()) !== array(1 => 'active_printer_id') ||
+                ($unique['claim_id'] ?? array()) !== array(1 => 'claim_id')) return false;
             continue;
         }
         if (($unique['PRIMARY'] ?? array()) !== array(1 => 'id') ||
@@ -181,7 +185,7 @@ function surfside_kids_handle_foundation_action() {
             surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-service', 303);
         exit;
     }
-    if (in_array($action, array('queue_test_print','cancel_test_print'), true)) {
+    if (in_array($action, array('queue_test_print','queue_protocol_test','cancel_test_print'), true)) {
         $result = surfside_kids_handle_print_queue_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
             surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-queue', 303);
@@ -272,6 +276,7 @@ function surfside_kids_foundation_shortcode() {
         'equipment_limit'=>'The configuration limit has been reached.',
         'equipment_failed'=>'Configuration could not be saved or loaded. Review the database before retrying.',
         'print_queued'=>'Development test job queued. This request is not eligible for physical printing.',
+        'print_protocol_queued'=>'Protocol test queued. The Mac may claim it and simulate a result; no paper will print.',
         'print_duplicate'=>'This request already exists; no duplicate job was created.',
         'print_cancelled'=>'Development test job cancelled.',
         'print_busy'=>'A pending job already exists for this printer. Cancel it before creating another.',
@@ -331,3 +336,4 @@ require_once __DIR__ . '/kids-equipment.php';
 require_once __DIR__ . '/kids-print-queue.php';
 require_once __DIR__ . '/kids-print-service.php';
 require_once __DIR__ . '/kids-printer-health.php';
+require_once __DIR__ . '/kids-print-claims.php';
