@@ -20,6 +20,8 @@ function surfside_tools_workspace_category_definitions() {
             'description' => 'Manage messages, sermon series, media publishing, and streaming.'),
         'events' => array('title' => 'Events & Serving', 'slug' => 'events-serving',
             'description' => 'Plan events, organize volunteers, and maintain calendar details.'),
+        'kids' => array('title' => 'Surfside Kids', 'slug' => 'surfside-kids',
+            'description' => 'Manage children’s ministry check-in, attendance and pickup.'),
         'community' => array('title' => 'Community & Communications', 'slug' => 'community-communications',
             'description' => 'Care for people and manage church communications.'),
         'appearance' => array('title' => 'Appearance', 'slug' => 'appearance-tools',
@@ -102,6 +104,9 @@ function surfside_tools_workspace_catalog() {
             array('label' => 'Volunteer Needs', 'permission' => 'volunteers', 'url' => add_query_arg('tool', 'volunteer-needs', $engagement), 'search' => 'serving opportunities help wanted'),
             array('label' => 'Calendar Defaults', 'url' => add_query_arg('view', 'defaults', surfside_tools_staff_page_url('calendar')), 'search' => 'calendar week mode current sunday saturday next seven days duration event defaults', 'permission' => 'calendar_defaults'),
             array('label' => 'Saved Places', 'url' => add_query_arg('view', 'places', surfside_tools_staff_page_url('calendar')), 'search' => 'calendar location saved places addresses remove restore previously used', 'permission' => 'saved_places'),
+        )),
+        'kids' => array('title' => 'Surfside Kids', 'items' => array(
+            array('label' => 'Open Surfside Kids', 'permission' => 'kids_landing', 'url' => surfside_tools_workspace_category_url('kids'), 'search' => 'children nursery kids cove youth check-in attendance pickup printers'),
         )),
         'community' => array('title' => 'Community & Communications', 'items' => array(
             array('label' => 'Prayer Requests', 'permission' => 'prayers', 'url' => add_query_arg('tool', 'prayer-requests', $engagement), 'search' => 'prayers praises pending review prayer list'),

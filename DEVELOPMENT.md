@@ -87,6 +87,13 @@ Runtime-sensitive changes should still be deployed in small steps and checked ag
 
 ## Current direction
 
+### Surfside Kids Check-In
+
+Active shared-services development follows [Surfside Kids requirements](docs/SURFSIDE_KIDS_CHECKIN_REQUIREMENTS.md). The companion Surfside Print Service repository has completed PR #15 with 133 passing automated tests; the development printer's IPP completion path was hardware-validated, and the target QL-820NWBc/DK-1234 remains pending hardware acceptance. Begin Tools foundation now, alongside subsequent print-worker development.
+
+The first Tools foundation uses centralized Staff Access, a version-provisioned `/dashboard/surfside-kids` page with its own top-level dashboard card, and a disabled-by-default module. Only a Tools Admin can explicitly install the first site-local schema (groups and stations) or toggle development mode. No public endpoints, family records, attendance, label production, or real check-in are implemented in this PR. The next focused changes will establish group/station configuration, printer assignments, authenticated outbound Mac queue API and health reporting, then family/safety workflows. Keep KidCheck operational until production acceptance.
+
+
 Continue mobile-app development from the 3.3.0 clean shared-services baseline. The repository audits are complete; do not continue cleanup for its own sake. Before adding Tools code for an app feature, first determine whether the requirement is truly server-side. Reuse existing shared settings or public URLs when appropriate. Add new API fields or management controls only when they create a durable shared source of truth or keep sensitive/integration logic off the device.
 
 ## Milestone history

@@ -34,6 +34,8 @@ function surfside_tools_staff_permission_definitions() {
  */
 function surfside_tools_staff_advanced_permission_definitions() {
     return array(
+        'kids_admin' => array('label'=>'Surfside Kids Administrator', 'group'=>'Events & Serving', 'description'=>'Manage children’s ministry configuration and family workflows when available.', 'default'=>false),
+        'kids_volunteer' => array('label'=>'Surfside Kids Volunteer', 'group'=>'Events & Serving', 'description'=>'Access authorized check-in and pickup operations when available.', 'default'=>false),
         'streaming' => array('label'=>'Streaming Configuration', 'group'=>'Messages & Media', 'description'=>'Cloudflare recording, Watch Live and Twitch settings.', 'default'=>false),
         'calendar_defaults' => array('label'=>'Calendar Defaults', 'group'=>'Events & Serving', 'description'=>'Calendar-wide behavior and suggested duration.', 'default'=>false),
         'saved_places' => array('label'=>'Saved Places Administration', 'group'=>'Events & Serving', 'description'=>'Add, hide, remove and restore saved locations.', 'default'=>false),
@@ -134,6 +136,9 @@ function surfside_tools_staff_has_permission($key) {
     if ($role === 'admin') return true;
     if (!surfside_tools_role_is_assignable($role)) return false;
     $grants = surfside_tools_staff_role_permissions($role);
+    if ($key === 'kids_landing') {
+        return function_exists('surfside_kids_can_view_foundation') && surfside_kids_can_view_foundation();
+    }
     if ($key === 'site_settings_page') {
         foreach (array('information','ministries','contact_routing','streaming','integrations',
             'google_maps','youtube_integration','youversion_integration','giving','turnstile',
@@ -163,6 +168,7 @@ function surfside_tools_staff_has_permission($key) {
 
 function surfside_tools_staff_permission_for_route($path) {
     $paths = array(
+        'dashboard/surfside-kids'=>'kids_landing',
         'dashboard/weekly-update'=>'weekly',
         'dashboard/mobile-app/featured-announcement'=>'featured',
         'dashboard/mobile-app/live-slides'=>'live_slides',
