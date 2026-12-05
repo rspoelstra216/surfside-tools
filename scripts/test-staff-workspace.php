@@ -82,14 +82,20 @@ check(isset($GLOBALS['ws_hooks']['the_content']) && isset($GLOBALS['ws_hooks']['
 $GLOBALS['ws_admin']=false;
 check(surfside_tools_workspace_is_staff_page(),'Live authenticated staff dashboard detected');
 $groups=surfside_tools_workspace_catalog();
-check(array_keys($groups)===array('content','media','events','community','appearance','settings'),
-    'Six task-based management sections');
+check(array_keys($groups)===array('content','media','events','kids','community','appearance','settings'),
+    'Seven task-based management sections including Surfside Kids');
 $labels=array();
 foreach($groups as $section)foreach($section['items'] as $item)$labels[$item['label']]=$item['url'];
 foreach(array('Weekly Update','Archived Sermon Notes','Message Archive','Sermon Series',
-    'Weekly Media','Sermon Highlights','Calendar Manager','Volunteer Needs','Prayer Requests',
+    'Weekly Media','Sermon Highlights','Calendar Manager','Volunteer Needs','Open Surfside Kids','Prayer Requests',
     'Push Notifications','Website Navigation','YouVersion Integration','Staff Access') as $label) {
     check(isset($labels[$label]),'Search/navigation indexes '.$label);
+}
+check($groups['kids']['url'] === 'https://surfsidefellowship.org/dashboard/surfside-kids/'
+    && $labels['Open Surfside Kids'] === $groups['kids']['url'],
+    'Surfside Kids has its own direct workspace card');
+foreach ($groups['events']['items'] as $item) {
+    check(($item['permission'] ?? '') !== 'kids_landing', 'Kids is not nested under Events & Serving');
 }
 check(str_contains($labels['Weekly Media'],'/dashboard/site-management/?view=roku-media'),
     'Weekly Media preserves the established ?view= route');
@@ -120,7 +126,7 @@ check(str_contains($wrapped,'data-surfside-workspace')
     && str_contains($wrapped,'Existing editor remains unchanged')
     && str_contains($wrapped,'aria-label="Breadcrumb"'),
     'Content shell preserves original rendered editor and provides search/breadcrumb');
-check(preg_match_all('/\\sdata-ss-group(?=\\s|>)/', $wrapped)===6,'All permitted navigation groups rendered');
+check(preg_match_all('/\\sdata-ss-group(?=\\s|>)/', $wrapped)===7,'All permitted navigation groups rendered');
 check(str_contains($wrapped, 'data-ss-group-key="media"'),
     'Breadcrumb categories match the shared, capability-filtered group keys');
 $GLOBALS['ws_uri']='dashboard/site-settings/streaming';
@@ -149,10 +155,16 @@ check(!str_contains($categoryHtml, '<form'), 'Category overview is strictly navi
 foreach (surfside_tools_workspace_category_definitions() as $key => $definition) {
     check(str_contains($groups[$key]['url'], '/dashboard/' . $definition['slug'] . '/'),
         'Every category has a real stable landing URL: ' . $key);
+    if ($key === 'kids') continue; // Dedicated operational shortcode, not a category-index page.
     $html=surfside_tools_workspace_category_shortcode(array('key'=>$key));
     check(str_contains($html, esc_html($definition['title'])),
         'Each category has its own landing page: ' . $key);
 }
+$GLOBALS['ws_uri']='dashboard/surfside-kids';
+$kidsWrapped=surfside_tools_workspace_wrap_content('<p>Kids workspace</p>');
+check(str_contains($kidsWrapped, '<span aria-current="page">Surfside Kids</span>')
+    && !str_contains($kidsWrapped, '<span aria-current="page">Open Surfside Kids</span>'),
+    'Kids breadcrumb identifies the top-level workspace without duplicate crumb');
 $GLOBALS['ws_uri']='dashboard';
 check(!str_contains($wrapped,'<form method="post"'),
     'Navigation wrapper creates no new write actions');
@@ -200,10 +212,11 @@ $GLOBALS['ws_uri']='dashboard';
 $GLOBALS['ws_options']=false;
 $GLOBALS['ws_tools_admin']=false;
 $staff=surfside_tools_workspace_catalog();
+check(!isset($staff['kids']), 'Ordinary staff has no Kids dashboard group');
 $staff_labels=array();
 foreach($staff as $section)foreach($section['items'] as $item)$staff_labels[]=$item['label'];
 foreach(array('Integrations','Staff Access','Streaming','Twitch Integration','Contact Routing',
-    'YouTube Integration','Saved Places') as $hidden) {
+    'YouTube Integration','Saved Places','Open Surfside Kids') as $hidden) {
     check(!in_array($hidden,$staff_labels,true),'Privileged tool hidden from staff search: '.$hidden);
 }
 check(in_array('Prayer Requests',$staff_labels,true)&&in_array('Weekly Media',$staff_labels,true)
