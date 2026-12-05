@@ -109,7 +109,7 @@ function surfside_kids_register_print_service_routes() {
 add_action('rest_api_init','surfside_kids_register_print_service_routes');
 
 function surfside_kids_print_service_no_cache($response,$server,$request) {
-    if ($request->get_route() === SURFSIDE_KIDS_PRINT_ROUTE) {
+    if (in_array($request->get_route(), array(SURFSIDE_KIDS_PRINT_ROUTE, SURFSIDE_KIDS_PRINT_HEALTH_ROUTE), true)) {
         $response->header('Cache-Control','private, no-store, max-age=0');
         $response->header('Pragma','no-cache');
     }
@@ -143,6 +143,7 @@ function surfside_kids_revoke_print_service_credential() {
     delete_option(SURFSIDE_KIDS_PRINT_CREDENTIAL);
     if (get_option(SURFSIDE_KIDS_PRINT_CREDENTIAL,false) !== false) return 'service_failed';
     delete_option(SURFSIDE_KIDS_PRINT_HEARTBEAT);
+    delete_option(SURFSIDE_KIDS_PRINT_HEALTH);
     return 'service_revoked';
 }
 
@@ -165,16 +166,12 @@ function surfside_kids_handle_print_service_action($action) {
 function surfside_kids_print_service_panel($notice = '') {
     if (!surfside_kids_can_configure_module()) return;
     $record = surfside_kids_print_service_credential();
-    $last = $record ? surfside_kids_print_service_heartbeat_record($record) : null;
-    $recent = $last !== null && $last <= time() && time()-$last <= 120;
     $url = surfside_tools_staff_page_url('surfside-kids');
     ?>
     <section class="surfside-staff-panel" id="surfside-kids-print-service">
         <h2>Mac print service</h2>
         <p><strong>Credential:</strong> <?php echo $record ? 'Configured' : 'Not configured'; ?></p>
-        <p><strong>Connection:</strong> <?php echo esc_html(!$record ? 'Not paired' : (!surfside_kids_operational() ? 'Module unavailable' : ($recent ? 'Heartbeat received recently' : ($last === null ? 'No heartbeat yet' : 'Heartbeat stale')))); ?></p>
-        <?php if ($last !== null) : ?><p class="surfside-staff-muted">Last recorded heartbeat: <?php echo esc_html(gmdate('Y-m-d H:i:s',$last).' UTC'); ?></p><?php endif; ?>
-        <p>Connection testing only. No jobs can be dispatched and no printer health is asserted.</p>
+        <p>Pairing and credential management. Live connection and printer status are shown in Printer health above. Physical printing remains disabled.</p>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
         <?php if ($record) : ?>
             <p>Authorized printer IDs: <?php echo esc_html(implode(', ',$record['printers'])); ?></p>
