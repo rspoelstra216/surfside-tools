@@ -37,7 +37,7 @@ function check($value, $description) {
 $definitions = surfside_tools_staff_page_definitions();
 check(SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION >= 3,
     'Page schema version must advance to run the new migration');
-check(SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION === 4,
+check(SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION >= 4,
     'Category pages trigger a one-time schema migration after version 3');
 $category_pages = array(
     'content' => array('content-publishing', 'Content & Publishing'),
@@ -59,6 +59,18 @@ foreach ($category_pages as $key => $meta) {
         array_search('dashboard', array_keys($definitions), true),
         'Dashboard is provisioned before category: ' . $key);
 }
+check(SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION >= 5,
+    'Surfside Kids page requires a one-time migration after version 4');
+$kids = $definitions['surfside-kids'] ?? null;
+check(is_array($kids) && $kids['parent'] === 'dashboard',
+    'Surfside Kids is a real Dashboard child');
+check($kids['slug'] === 'surfside-kids' && $kids['title'] === 'Surfside Kids',
+    'Surfside Kids uses its canonical URL and title');
+check($kids['content'] === '[surfside_staff_kids]',
+    'Surfside Kids uses the dedicated staff shortcode');
+check(array_search('surfside-kids', array_keys($definitions), true) >
+    array_search('dashboard', array_keys($definitions), true),
+    'Dashboard is provisioned before Surfside Kids');
 check(isset($definitions['streaming-management']), 'Migration must own Streaming Management');
 check($definitions['streaming-management']['parent'] === 'site-settings',
     'Streaming Management parent must be the nested Church Settings page');
