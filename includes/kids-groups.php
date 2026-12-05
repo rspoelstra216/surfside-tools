@@ -133,14 +133,18 @@ function surfside_kids_group_form($row) {
             <label>Display order
                 <input type="number" name="kids_group[sort_order]" min="0" max="9999" step="1" value="<?php echo esc_attr($row['sort_order'] ?? 40); ?>" required>
             </label>
-            <?php foreach (array('requires_label'=>'Child label required','requires_guardian_pickup'=>'Verified guardian pickup required','enabled'=>'Group enabled') as $key=>$label) : ?>
+            <?php foreach (array('requires_label'=>'Child label required','requires_guardian_pickup'=>'Verified guardian pickup required') as $key=>$label) : ?>
                 <label><?php echo esc_html($label); ?>
                     <select name="kids_group[<?php echo esc_attr($key); ?>]">
-                        <option value="1" <?php selected((int) ($row[$key] ?? ($key === 'enabled' ? 0 : 1)), 1); ?>>Yes</option>
+                        <option value="1" <?php selected((int) ($row[$key] ?? 1), 1); ?>>Yes</option>
                         <option value="0" <?php selected((int) ($row[$key] ?? ($key === 'enabled' ? 0 : 1)), 0); ?>>No</option>
                     </select>
                 </label>
             <?php endforeach; ?>
+            <fieldset class="surfside-kids-enabled"><legend>Group enabled</legend>
+                <label><input type="radio" name="kids_group[enabled]" value="1" <?php checked((int) ($row['enabled'] ?? 0), 1); ?>> Yes</label>
+                <label><input type="radio" name="kids_group[enabled]" value="0" <?php checked((int) ($row['enabled'] ?? 0), 0); ?>> No</label>
+            </fieldset>
         </div>
         <button class="surfside-staff-button-secondary" type="submit"><?php echo $id ? 'Save group' : 'Add group'; ?></button>
     </form>
@@ -156,6 +160,10 @@ function surfside_kids_groups_panel($notice = '') {
         .surfside-kids-group-fields label{display:flex;flex-direction:column;gap:5px;font-weight:600}
         .surfside-kids-group-fields input,.surfside-kids-group-fields select{width:100%;box-sizing:border-box;padding:9px;border:1px solid #aebbc9;border-radius:7px;background:#fff;color:#071b3a}
         .surfside-kids-group-fields small{font-weight:400}
+        .surfside-kids-enabled{border:0;margin:0;padding:0;min-width:0;display:flex;gap:16px}
+        .surfside-kids-enabled legend{font-weight:600;margin-bottom:5px}
+        .surfside-kids-group-fields .surfside-kids-enabled label{flex-direction:row;align-items:center;min-height:38px}
+        .surfside-kids-enabled input[type=radio]{width:auto;margin:0;padding:0;accent-color:#0b4f9c}
         .surfside-kids-group-entry{border-top:1px solid #dce5ed;padding:16px 0}
         .surfside-kids-group-entry summary{cursor:pointer;font-weight:700;padding:5px 0}
     </style>
