@@ -84,4 +84,94 @@ $role = 'kids-volunteer';
 expect(isset(surfside_tools_workspace_catalog()['kids']), false, 'Disabled module hides volunteer card');
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
 expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module shows volunteer card');
-echo "Surfside Kids foundation checks passed.\n";
+// Group repository fixture: only synthetic configuration, no actual database.
+define('ARRAY_A', 'ARRAY_A');
+function wp_unslash($value) { return $value; }
+function wp_verify_nonce($nonce, $action) { return $nonce === 'valid' && $action === 'surfside_kids_groups'; }
+function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
+class KidsTestDatabase {
+    public $prefix = 'fixture_';
+    public $last_error = '';
+    public $rows = array();
+    public $reads = 0;
+    public $writes = 0;
+    public $next_id = 1;
+    public function get_results($sql, $mode) {
+        $this->reads++;
+        if (!str_contains($sql, 'fixture_surfside_kids_groups')) throw new RuntimeException('Unexpected table');
+        return array_values($this->rows);
+    }
+    public function prepare($sql, ...$args) {
+        if (!str_contains($sql, 'ON DUPLICATE KEY UPDATE slug=slug')) throw new RuntimeException('Unsafe seed');
+        return $args;
+    }
+    public function query($args) {
+        $fields = array('slug','name','eligibility_guidance','location','requires_label','requires_guardian_pickup','enabled','sort_order');
+        $data = array_combine($fields, $args);
+        foreach ($this->rows as $row) if ($row['slug'] === $data['slug']) return 0;
+        return $this->insert('fixture_surfside_kids_groups', $data, array());
+    }
+    public function insert($table, $data, $formats) {
+        if ($table !== 'fixture_surfside_kids_groups') throw new RuntimeException('Unexpected table');
+        foreach ($this->rows as $row) if ($row['slug'] === $data['slug']) return false;
+        $id = $this->next_id++;
+        $this->rows[$id] = array('id'=>$id) + $data;
+        $this->writes++;
+        return 1;
+    }
+    public function update($table, $data, $where, $formats, $where_formats) {
+        if ($table !== 'fixture_surfside_kids_groups' || isset($data['slug'])) throw new RuntimeException('Unexpected update');
+        $id = $where['id'];
+        if (!isset($this->rows[$id])) return false;
+        $this->rows[$id] = array_merge($this->rows[$id], $data);
+        $this->writes++;
+        return 1;
+    }
+}
+$wpdb = new KidsTestDatabase();
+$role = 'kids-volunteer';
+expect(surfside_kids_groups(), null, 'volunteer cannot read configuration');
+expect(surfside_kids_add_default_groups(), 'denied', 'volunteer cannot seed groups');
+expect(surfside_kids_save_group(array()), 'denied', 'volunteer cannot modify groups');
+expect($wpdb->reads, 0, 'unauthorized group reads never query database');
+expect($wpdb->writes, 0, 'unauthorized group actions never write database');
+$role = 'kids-manager';
+$_POST = array('surfside_kids_groups_nonce'=>'invalid');
+try {
+    surfside_kids_handle_group_action('seed_groups');
+    throw new LogicException('Invalid nonce accepted');
+} catch (RuntimeException $e) {
+    expect($e->getMessage(), '403', 'manager action requires valid nonce');
+}
+expect($wpdb->writes, 0, 'invalid nonce causes no writes');
+$_POST = array('surfside_kids_groups_nonce'=>'valid');
+expect(surfside_kids_handle_group_action('seed_groups'), 'groups_added', 'manager can add default groups');
+expect(count($wpdb->rows), 3, 'three default groups');
+expect(array_column($wpdb->rows, 'slug'), array('nursery','kids-cove','youth-group'), 'canonical defaults');
+expect(array_column($wpdb->rows, 'enabled'), array(0,0,0), 'defaults are disabled');
+expect(array_column($wpdb->rows, 'requires_label'), array(1,1,0), 'default label policy');
+expect(array_column($wpdb->rows, 'requires_guardian_pickup'), array(1,1,0), 'default pickup policy');
+$input = array('id'=>'1','slug'=>'attempted-rename','name'=>'Nursery updated','eligibility_guidance'=>'Birth–age 5','location'=>'Building A','sort_order'=>'10','requires_label'=>'1','requires_guardian_pickup'=>'1','enabled'=>'1');
+$_POST = array('surfside_kids_groups_nonce'=>'valid','kids_group'=>$input);
+expect(surfside_kids_handle_group_action('save_group'), 'groups_saved', 'authorized edit');
+expect($wpdb->rows[1]['name'], 'Nursery updated', 'name updated');
+expect($wpdb->rows[1]['slug'], 'nursery', 'stable identifier unchanged');
+expect($wpdb->rows[1]['enabled'], 1, 'group can be enabled');
+$writes = $wpdb->writes;
+expect(surfside_kids_add_default_groups(), 'groups_unchanged', 'seed is idempotent');
+expect($wpdb->writes, $writes, 'seed does not overwrite existing configuration');
+expect($wpdb->rows[1]['name'], 'Nursery updated', 'existing edit preserved');
+foreach (array('name'=>'','sort_order'=>'-1','enabled'=>'2','id'=>'999','location'=>array('bad')) as $key=>$value) {
+    expect(surfside_kids_save_group(array_merge($input,array($key=>$value))), 'groups_invalid', 'invalid group input: '.$key);
+}
+expect(surfside_kids_save_group(array_merge($input,array('id'=>'0','slug'=>'nursery'))), 'groups_duplicate', 'duplicate identifier rejected');
+expect(surfside_kids_save_group(array_merge($input,array('id'=>'0','slug'=>'Bad slug'))), 'groups_invalid', 'invalid identifier rejected');
+expect($wpdb->writes, $writes, 'invalid requests never write');
+expect(surfside_kids_save_group(array_merge($input,array('id'=>'0','slug'=>'special-event','name'=>'Special event'))), 'groups_saved', 'custom group can be created');
+expect(surfside_kids_save_group(array_merge($input,array('enabled'=>'0'))), 'groups_saved', 'existing group can be disabled');
+expect($wpdb->rows[1]['enabled'], 0, 'disable persists without deletion');
+expect(count($wpdb->rows), 4, 'disabled group retained');
+$options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
+expect(surfside_kids_save_group($input), 'denied', 'disabled module blocks manager edits');
+expect(surfside_kids_groups(), null, 'disabled module blocks group reads');
+echo "Surfside Kids foundation and group configuration checks passed.\n";
