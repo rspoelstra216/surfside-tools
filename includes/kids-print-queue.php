@@ -39,14 +39,14 @@ function surfside_kids_pending_print_job($printer_id) {
 }
 
 /** Form request ID doubles as the durable, opaque idempotency key. */
-function surfside_kids_queue_test_print($job_id, $printer_id) {
+function surfside_kids_queue_test_print($job_id, $printer_id, $kind = 'synthetic_test') {
     if (!surfside_kids_can_manage()) return 'denied';
-    if (!surfside_kids_print_job_id_valid($job_id) || !is_int($printer_id) || $printer_id < 1) return 'print_invalid';
+    if (!in_array($kind, array('synthetic_test','protocol_test'), true) || !surfside_kids_print_job_id_valid($job_id) || !is_int($printer_id) || $printer_id < 1) return 'print_invalid';
     global $wpdb;
     $prior = surfside_kids_print_job($job_id);
     if ($wpdb->last_error) return 'print_failed';
     if ($prior !== null) {
-        return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === 'synthetic_test' ? 'print_duplicate' : 'print_invalid';
+        return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === $kind ? 'print_duplicate' : 'print_invalid';
     }
     $printers = surfside_kids_test_printers();
     if ($printers === null) return 'print_failed';
@@ -55,25 +55,30 @@ function surfside_kids_queue_test_print($job_id, $printer_id) {
         if ((int) $row['id'] === $printer_id) { $printer = $row; break; }
     }
     if ($printer === null) return 'print_invalid';
+    if ($kind === 'protocol_test') {
+        $credential = surfside_kids_print_service_credential();
+        if (!$credential || !in_array($printer['slug'],$credential['printers'],true)) return 'print_invalid';
+    }
     $pending = surfside_kids_pending_print_job($printer_id);
     if ($wpdb->last_error) return 'print_failed';
     if ($pending !== null) return 'print_busy';
     $now = gmdate('Y-m-d H:i:s');
     $table = surfside_kids_table_names()['print_jobs'];
-    // Validation-only jobs can NEVER be promoted to live jobs. Future consumers
-    // must require dispatch_eligible=1 and create a new explicitly live request.
+    // Both test kinds are permanently non-dispatchable. Only protocol_test
+    // participates in the simulated claim/result handshake.
     $data = array(
         'job_id'=>$job_id, 'printer_id'=>$printer_id, 'printer_slug'=>$printer['slug'],
-        'profile'=>$printer['profile'], 'kind'=>'synthetic_test', 'label_count'=>1,
+        'profile'=>$printer['profile'], 'kind'=>$kind, 'label_count'=>1,
         'state'=>'queued', 'dispatch_eligible'=>0, 'active_printer_id'=>$printer_id,
-        'created_at'=>$now, 'updated_at'=>$now, 'reason'=>'development_only',
+        'created_at'=>$now, 'updated_at'=>$now, 'reason'=>$kind === 'protocol_test' ? 'protocol_only' : 'development_only',
+        'claim_id'=>null, 'claim_generation'=>null,
     );
-    $result = $wpdb->insert($table, $data, array('%s','%d','%s','%s','%s','%d','%s','%d','%d','%s','%s','%s'));
-    if ($result === 1) return 'print_queued';
+    $result = $wpdb->insert($table, $data, array('%s','%d','%s','%s','%s','%d','%s','%d','%d','%s','%s','%s','%s','%s'));
+    if ($result === 1) return $kind === 'protocol_test' ? 'print_protocol_queued' : 'print_queued';
     // Unique job and active-printer keys make concurrent duplicate submissions safe.
     $prior = surfside_kids_print_job($job_id);
     if ($wpdb->last_error) return 'print_failed';
-    if ($prior !== null) return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === 'synthetic_test' ? 'print_duplicate' : 'print_invalid';
+    if ($prior !== null) return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === $kind ? 'print_duplicate' : 'print_invalid';
     $pending = surfside_kids_pending_print_job($printer_id);
     if ($wpdb->last_error) return 'print_failed';
     return $pending !== null ? 'print_busy' : 'print_failed';
@@ -86,13 +91,13 @@ function surfside_kids_cancel_test_print($job_id) {
     global $wpdb;
     $row = surfside_kids_print_job($job_id);
     if ($wpdb->last_error) return 'print_failed';
-    if (!$row || $row['kind'] !== 'synthetic_test' || (int) $row['dispatch_eligible'] !== 0) return 'print_invalid';
+    if (!$row || !in_array($row['kind'],array('synthetic_test','protocol_test'),true) || (int) $row['dispatch_eligible'] !== 0) return 'print_invalid';
     if ($row['state'] === 'cancelled') return 'print_cancelled';
-    if ($row['state'] !== 'queued') return 'print_invalid';
+    if ($row['state'] !== 'queued' && !($row['kind'] === 'protocol_test' && $row['state'] === 'claimed')) return 'print_invalid';
     $table = surfside_kids_table_names()['print_jobs'];
     $result = $wpdb->update($table,
         array('state'=>'cancelled','active_printer_id'=>null,'updated_at'=>gmdate('Y-m-d H:i:s'),'reason'=>'operator_cancelled'),
-        array('job_id'=>$job_id,'state'=>'queued','dispatch_eligible'=>0,'kind'=>'synthetic_test'),
+        array('job_id'=>$job_id,'state'=>$row['state'],'dispatch_eligible'=>0,'kind'=>$row['kind']),
         array('%s','%d','%s','%s'), array('%s','%s','%d','%s'));
     if ($result === 1) return 'print_cancelled';
     if ($result === false) return 'print_failed';
@@ -108,14 +113,14 @@ function surfside_kids_handle_print_queue_action($action) {
         wp_die('Invalid print request.', '', array('response'=>400));
     }
     $id = wp_unslash($id);
-    if (!in_array($action, array('queue_test_print','cancel_test_print'), true) ||
+    if (!in_array($action, array('queue_test_print','queue_protocol_test','cancel_test_print'), true) ||
         !wp_verify_nonce(wp_unslash($nonce), 'surfside_kids_' . $action . '_' . $id)) {
         wp_die('Invalid or expired print request. Reload the page.', '', array('response'=>403));
     }
     if ($action === 'cancel_test_print') return surfside_kids_cancel_test_print($id);
     $raw = $_POST['print_printer_id'] ?? null;
     $printer_id = surfside_kids_equipment_id(is_string($raw) ? wp_unslash($raw) : null);
-    return $printer_id === null ? 'print_invalid' : surfside_kids_queue_test_print($id, $printer_id);
+    return $printer_id === null ? 'print_invalid' : surfside_kids_queue_test_print($id, $printer_id, $action === 'queue_protocol_test' ? 'protocol_test' : 'synthetic_test');
 }
 
 function surfside_kids_print_queue_form_fields($action, $id) {
@@ -134,7 +139,7 @@ function surfside_kids_print_queue_panel($notice = '') {
     ?>
     <section class="surfside-staff-panel" id="surfside-kids-print-queue">
         <h2>Print queue</h2>
-        <p><strong>Development only — dispatch disabled.</strong> Test requests validate the durable queue without using paper. Jobs created here cannot be dispatched, even after the Mac is connected. Future live tests will require a new request.</p>
+        <p><strong>Development only — dispatch disabled.</strong> Protocol tests exercise the authenticated claim and simulated result lifecycle without using paper. Existing development jobs remain excluded. All jobs created here are permanently ineligible for physical dispatch.</p>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
         <?php if ($printers === null || $jobs === null) : ?>
             <p role="alert">Print queue could not be loaded. No changes are available.</p>
@@ -143,7 +148,7 @@ function surfside_kids_print_queue_panel($notice = '') {
                 <p class="surfside-staff-muted">Enable a printer with the QL-1110NWB development profile to create a synthetic test request.</p>
             <?php else : ?>
                 <form method="post" action="<?php echo esc_url($url); ?>">
-                    <?php surfside_kids_print_queue_form_fields('queue_test_print', bin2hex(random_bytes(16))); ?>
+                    <?php surfside_kids_print_queue_form_fields('queue_protocol_test', bin2hex(random_bytes(16))); ?>
                     <label>Test printer
                         <select name="print_printer_id" required>
                             <?php foreach ($printers as $printer) : ?>
@@ -151,7 +156,7 @@ function surfside_kids_print_queue_panel($notice = '') {
                             <?php endforeach; ?>
                         </select>
                     </label>
-                    <button type="submit" class="surfside-staff-button-secondary">Queue development test</button>
+                    <button type="submit" class="surfside-staff-button-secondary">Queue protocol test (no paper)</button>
                 </form>
             <?php endif; ?>
             <h3>Recent jobs</h3>
@@ -159,12 +164,12 @@ function surfside_kids_print_queue_panel($notice = '') {
             <?php if (!$jobs) : ?><p>No print requests yet.</p><?php endif; ?>
             <?php foreach ($jobs as $job) : ?>
                 <div style="border-top:1px solid #dce5ed;padding:12px 0">
-                    <p><strong><?php echo esc_html($job['printer_slug']); ?></strong> — <?php echo esc_html($job['state'] === 'queued' && (int) $job['dispatch_eligible'] === 0 ? 'Queued (development only)' : ucfirst($job['state'])); ?></p>
+                    <p><strong><?php echo esc_html($job['printer_slug']); ?></strong> — <?php echo esc_html($job['kind'] === 'protocol_test' ? ($job['state'] === 'simulated' ? 'Simulated result — no labels printed' : ucfirst($job['state']).' (protocol test)') : ($job['state'] === 'queued' && (int) $job['dispatch_eligible'] === 0 ? 'Queued (development only)' : ucfirst($job['state']))); ?></p>
                     <p class="surfside-staff-muted"><?php echo esc_html($job['created_at'].' UTC · '.$job['label_count'].' test label · ID '.$job['job_id']); ?></p>
-                    <?php if ($job['state'] === 'queued' && $job['kind'] === 'synthetic_test' && (int) $job['dispatch_eligible'] === 0) : ?>
+                    <?php if ((int) $job['dispatch_eligible'] === 0 && (($job['state'] === 'queued' && in_array($job['kind'],array('synthetic_test','protocol_test'),true)) || ($job['kind'] === 'protocol_test' && $job['state'] === 'claimed'))) : ?>
                         <form method="post" action="<?php echo esc_url($url); ?>">
                             <?php surfside_kids_print_queue_form_fields('cancel_test_print', $job['job_id']); ?>
-                            <button type="submit" class="surfside-staff-button-secondary">Cancel queued test</button>
+                            <button type="submit" class="surfside-staff-button-secondary">Cancel non-printing test</button>
                         </form>
                     <?php endif; ?>
                 </div>

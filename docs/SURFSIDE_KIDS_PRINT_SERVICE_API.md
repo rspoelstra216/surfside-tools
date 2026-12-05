@@ -121,3 +121,91 @@ WordPress retains one credential-generation-bound snapshot with server receipt t
 The Kids Admin dashboard polls a capability-checked, nonce-protected staff AJAX endpoint every 10 seconds while visible, without reloading the page. A refresh failure clears old readiness indicators. Staff status is intentionally separate from token provisioning, which remains Tools Admin-only. No new database schema upgrade is needed. Existing heartbeat-only clients remain compatible and show no health observation until the Mac health worker is deployed.
 
 Testing: first deploy this server extension and run the existing heartbeat worker; verify the connection updates without page refresh, and printer health remains unknown. Stop the worker and verify stale after 120 seconds plus polling latency. The next Mac PR will integrate actual SNMP/IPP observations and local printer mappings. No labels may print.
+
+
+## Durable claim/result protocol — non-printing acceptance phase
+
+Schema v4 adds nullable claim_id (unique) and claim_generation columns. Upgrade explicitly from the Kids dashboard as Tools Admin. No existing queue job is promoted. The dashboard now creates a new kind, protocol_test, with dispatch_eligible=0. Earlier synthetic_test jobs are excluded from claims. Both kinds remain permanently ineligible for physical dispatch.
+
+The claim and result endpoints use the existing HTTPS Bearer token, POST, application/json, no-store responses, and bounded exact JSON fields. They are separate from heartbeat and health. The heartbeat continues to report dispatch_enabled=false.
+
+POST /wp-json/surfside/v1/kids-print-service/claim
+
+```json
+{"protocol_version":1,"printer_id":"kids-printer-1","claim_id":"0123456789abcdef0123456789abcdef"}
+```
+
+The client must persist its randomly generated claim_id before sending the request; retry the identical claim ID after ambiguous network failure or restart. One active request per printer; do not rotate the ID after a lost response. A claim returns either job:null or:
+
+```json
+{"protocol_version":1,"dispatch_enabled":false,"job":{"job_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","claim_id":"0123456789abcdef0123456789abcdef","printer_id":"kids-printer-1","profile":"ql1110-dk1247","kind":"protocol_test","label_count":1,"state":"claimed","dispatch_eligible":false}}
+```
+
+A new claim checks current printer authorization, enabled state and validated development profile. An already recorded claim can be recovered using the same credential generation, even if printer configuration changes. The unique claim ID and conditional database update prevent competing claims from acquiring the same job. Replaying a completed or cancelled claim returns that original terminal row, not a new job. A null response means no eligible protocol test existed at that moment; retain the claim ID if the request outcome was ambiguous. No automatic expiry or requeue of claimed work.
+
+POST /wp-json/surfside/v1/kids-print-service/result
+
+```json
+{"protocol_version":1,"printer_id":"kids-printer-1","claim_id":"0123456789abcdef0123456789abcdef","job_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","outcome":"simulated"}
+```
+
+Only outcome=simulated is accepted. It transitions claimed to simulated, releases the printer slot, retains history and returns the same envelope with state=simulated. Identical result retries are idempotent. Neither physical completion nor physical failure is asserted. The request must match exact job, claim, printer and credential generation. Other scope gets 403; conflicting claim or state gets 409; malformed input gets 400; authentication failures get 401; transient database/module failures get 503. No physical print, local renderer, or job ledger action is authorized by either response.
+
+An administrator may explicitly cancel a queued or claimed non-printing test, including an orphaned test after credential rotation. This is safe only because these kinds cannot cause physical output. Live jobs must never use this cancellation shortcut. Existing queue-only tests can be cancelled but never claimed. Do not run multiple workers with the same credential or discard a claim ID to bypass a conflict.
+
+### Live smoke test (no paper)
+
+After schema upgrade, create a fresh protocol test for Printer 1. The following one-off client stores its request ID in a private file before contacting WordPress. Stop any other protocol test client first; the existing heartbeat-only or health worker may continue. Run in the activated Mac virtual environment:
+
+```sh
+python - <<'PY'
+import json, os, secrets
+from pathlib import Path
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+directory = Path.home() / "Library/Application Support/Surfside/PrintServiceDev"
+token = (directory / "print-service-token").read_text().strip()
+claim_file = directory / "protocol-smoke-claim"
+if not claim_file.exists():
+    fd = os.open(claim_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(secrets.token_hex(16))
+        f.flush()
+        os.fsync(f.fileno())
+claim_id = claim_file.read_text().strip()
+body = {"protocol_version":1,"printer_id":"kids-printer-1","claim_id":claim_id}
+def post(route, payload):
+    req = Request("https://surfsidefellowship.org/wp-json/surfside/v1/kids-print-service/" + route,
+        data=json.dumps(payload).encode(), headers={"Authorization":"Bearer "+token,
+        "Content-Type":"application/json"}, method="POST")
+    with build_opener(NoRedirect()).open(req, timeout=20) as response:
+        result=json.load(response)
+    if result.get("protocol_version") != 1 or result.get("dispatch_enabled") is not False:
+        raise RuntimeError("Unexpected protocol")
+    return result
+try:
+    claimed = post("claim", body)
+    print(json.dumps(claimed, indent=2))
+    job = claimed["job"]
+    if job is not None:
+        if job["kind"] != "protocol_test" or job["dispatch_eligible"] is not False or job["claim_id"] != claim_id or job["printer_id"] != body["printer_id"]:
+            raise RuntimeError("Unexpected claim")
+        if job["state"] == "claimed":
+            result = post("result", {**body,"job_id":job["job_id"],"outcome":"simulated"})
+            print(json.dumps(result, indent=2))
+        else:
+            print("Existing terminal claim; no new work.")
+except HTTPError as exc:
+    print("HTTP", exc.code, "- preserve claim file and review queue")
+    raise SystemExit(1)
+PY
+```
+
+Refresh the print queue to confirm Simulated result — no labels printed. Repeat the exact script to prove terminal replay. Keep the saved claim file until the result is confirmed; only after terminal confirmation, archive the file or choose a new filename for a separate test. No hardware or physical labels are involved. The smoke client is not a production worker.
+
+Next: implement persistent Mac protocol claim handling and test interruption/replay, then add a separate explicitly enabled live synthetic job contract with verified IPP output evidence. Queue-only and protocol-only rows must never be converted.
