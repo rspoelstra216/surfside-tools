@@ -44,9 +44,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 1;
 expect(surfside_kids_operational(), false, 'prior schema requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 2;
 expect(surfside_kids_operational(), false, 'schema v2 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 4;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 3;
+expect(surfside_kids_operational(), false, 'schema v3 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 5;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 4;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -91,7 +93,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -326,7 +328,7 @@ $wpdb = new KidsPrintQueueTestDatabase();
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
 $role = 'kids-manager';
 $sql = implode("\n",surfside_kids_schema_sql());
-expect(str_contains($sql,'fixture_surfside_kids_print_jobs'),true,'v3 includes durable print queue');
+expect(str_contains($sql,'fixture_surfside_kids_print_jobs'),true,'v4 retains durable print queue');
 expect(str_contains($sql,'UNIQUE KEY active_printer_id (active_printer_id)'),true,'database enforces one pending job per printer');
 expect(str_contains($sql,'dispatch_eligible tinyint(1) unsigned NOT NULL DEFAULT 0'),true,'dispatch disabled by default');
 $wpdb->rows['printers'] = array(
@@ -594,4 +596,104 @@ expect(surfside_kids_print_health_status()['printers'][0]['status'],'No recent h
 expect(surfside_kids_print_health_receive($health_request)->data['status'],401,'old token cannot report health');
 expect(surfside_kids_revoke_print_service_credential(),'service_revoked','revoke health credential');
 expect(get_option(SURFSIDE_KIDS_PRINT_HEALTH,false),false,'health removed on revoke');
-echo "Surfside Kids foundation, groups, equipment, queue, machine authentication and printer health checks passed.\n";
+// Durable no-paper claim/result protocol. Real concurrency requires live SQL validation.
+class KidsClaimTestDatabase extends KidsPrintServiceTestDatabase {
+    public function get_row($query,$mode) {
+        if (str_contains($query[0],'WHERE claim_id')) {
+            $this->reads++;
+            foreach ($this->jobs as $row) if (($row['claim_id'] ?? null) === $query[1]) return $row;
+            return null;
+        }
+        if (str_contains($query[0],'WHERE printer_slug')) {
+            $this->reads++;
+            foreach ($this->jobs as $row) if ($row['printer_slug'] === $query[1] && $row['active_printer_id'] !== null) return $row;
+            return null;
+        }
+        return parent::get_row($query,$mode);
+    }
+    public function update($table,$data,$where,$formats,$where_formats) {
+        if ($table === 'fixture_surfside_kids_print_jobs' && !empty($data['claim_id'])) {
+            foreach ($this->jobs as $row) {
+                if (($row['claim_id'] ?? null) === $data['claim_id'] && $row['job_id'] !== $where['job_id']) return false;
+            }
+        }
+        return parent::update($table,$data,$where,$formats,$where_formats);
+    }
+}
+$wpdb = new KidsClaimTestDatabase();
+$wpdb->rows['printers'] = array(
+    1=>array('id'=>1,'slug'=>'kids-printer-1','name'=>'Development','profile'=>'ql1110-dk1247','enabled'=>1),
+    2=>array('id'=>2,'slug'=>'kids-printer-2','name'=>'Other','profile'=>'ql1110-dk1247','enabled'=>1),
+);
+$role='admin';
+$logged_in=true;
+expect(surfside_kids_set_print_service_credential($token,array('kids-printer-1')),'service_saved','claim pairing');
+$sql=implode("\n",surfside_kids_schema_sql());
+expect(str_contains($sql,'UNIQUE KEY claim_id (claim_id)'),true,'unique durable claim key');
+expect(str_contains($sql,'claim_generation char(32) DEFAULT NULL'),true,'additive claim generation');
+surfside_kids_register_print_claim_routes();
+expect($routes['surfside/v1/kids-print-service/claim']['permission_callback'],'surfside_kids_print_service_permission','claim authenticated');
+expect($routes['surfside/v1/kids-print-service/result']['methods'],'POST','result requires POST');
+$old_id=str_repeat('c',32);
+$job_id=str_repeat('d',32);
+$claim_id=str_repeat('e',32);
+$other_claim=str_repeat('f',32);
+$claim=array('protocol_version'=>1,'printer_id'=>'kids-printer-1','claim_id'=>$claim_id);
+$claim_request=new KidsHeartbeatRequest('Bearer '.$token,json_encode($claim));
+expect(surfside_kids_queue_test_print($old_id,1),'print_queued','old non-dispatchable test created');
+expect(surfside_kids_print_claim_receive($claim_request)['job'],null,'old queue-only test cannot be claimed');
+expect(surfside_kids_cancel_test_print($old_id),'print_cancelled','old test can be cancelled');
+expect(surfside_kids_queue_test_print($job_id,2,'protocol_test'),'print_invalid','protocol test requires authorized printer');
+$_POST=array('print_job_id'=>$job_id,'print_printer_id'=>'1','surfside_kids_print_nonce'=>'valid:surfside_kids_queue_protocol_test_'.$job_id);
+expect(surfside_kids_handle_print_queue_action('queue_protocol_test'),'print_protocol_queued','explicit protocol test form');
+expect($wpdb->jobs[$job_id]['dispatch_eligible'],0,'protocol test never dispatchable');
+expect(surfside_kids_queue_test_print($job_id,1),'print_invalid','same job ID cannot switch kinds');
+$role='disabled';
+$logged_in=false;
+expect(surfside_kids_print_claim_receive(new KidsHeartbeatRequest('',json_encode($claim)))->data['status'],401,'claim denies missing token');
+$bad=$claim;
+$bad['printer_id']='kids-printer-2';
+expect(surfside_kids_print_claim_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($bad)))->data['status'],403,'unscoped claim denied');
+$reply=surfside_kids_print_claim_receive($claim_request);
+expect($reply['job']['job_id'],$job_id,'claimed correct queued test');
+expect($reply['job']['state'],'claimed','claim persisted');
+expect($reply['dispatch_enabled'],false,'dispatch not enabled');
+expect($reply['job']['dispatch_eligible'],false,'claim never authorizes physical print');
+$writes=$wpdb->writes;
+expect(surfside_kids_print_claim_receive($claim_request),$reply,'same claim replay returns same job');
+expect($wpdb->writes,$writes,'claim replay does not mutate');
+$bad=$claim;
+$bad['claim_id']=$other_claim;
+expect(surfside_kids_print_claim_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($bad)))->data['status'],409,'different claim cannot acquire pending printer');
+$result=array_merge($claim,array('job_id'=>$job_id,'outcome'=>'simulated'));
+$bad=$result;
+$bad['outcome']='completed';
+expect(surfside_kids_print_result_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($bad)))->data['status'],400,'physical completion forbidden');
+$bad=$result;
+$bad['claim_id']=$other_claim;
+expect(surfside_kids_print_result_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($bad)))->data['status'],409,'wrong claim cannot report');
+$result_request=new KidsHeartbeatRequest('Bearer '.$token,json_encode($result));
+$done=surfside_kids_print_result_receive($result_request);
+expect($done['job']['state'],'simulated','simulated result persisted');
+expect($wpdb->jobs[$job_id]['active_printer_id'],null,'terminal simulated result releases printer');
+$writes=$wpdb->writes;
+expect(surfside_kids_print_result_receive($result_request),$done,'result replay idempotent');
+expect(surfside_kids_print_claim_receive($claim_request),$done,'terminal claim replay returns old result');
+expect($wpdb->writes,$writes,'terminal replay does not mutate');
+$role='admin';
+$logged_in=true;
+$next_job=str_repeat('1',32);
+expect(surfside_kids_queue_test_print($next_job,1,'protocol_test'),'print_protocol_queued','new protocol test after result');
+expect(surfside_kids_print_claim_receive($claim_request),$done,'old claim cannot acquire new job');
+$next_claim=$claim;
+$next_claim['claim_id']=$other_claim;
+$next_request=new KidsHeartbeatRequest('Bearer '.$token,json_encode($next_claim));
+expect(surfside_kids_print_claim_receive($next_request)['job']['job_id'],$next_job,'new claim acquires new job');
+expect(surfside_kids_set_print_service_credential($new_token,array('kids-printer-1')),'service_saved','rotate token during claim');
+expect(surfside_kids_print_claim_receive($next_request)->data['status'],401,'old token denied');
+expect(surfside_kids_print_claim_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($next_claim)))->data['status'],409,'new credential generation cannot take over prior claim');
+expect(surfside_kids_cancel_test_print($next_job),'print_cancelled','admin can cancel claimed non-printing test');
+expect($wpdb->jobs[$next_job]['active_printer_id'],null,'cancel releases simulation slot');
+$bad=array_merge($next_claim,array('job_id'=>$next_job,'outcome'=>'simulated'));
+expect(surfside_kids_print_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($bad)))->data['status'],409,'cancelled old claim cannot report');
+echo "Surfside Kids foundation, groups, equipment, queue, machine authentication, printer health and claim protocol checks passed.\n";
