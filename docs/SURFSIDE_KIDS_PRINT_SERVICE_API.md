@@ -102,3 +102,22 @@ The server uses its own timestamp, limits normal heartbeat persistence to once p
 ## Next protocol milestone
 
 Design durable, idempotent claims and result reporting before any live dispatch is enabled. Preserve printer/profile identity, recheck equipment state and scope, and reconcile lost responses using the Mac's persistent ledger. Never automatically resend a job with uncertain physical outcome. Keep v3 development-only jobs permanently excluded. Add authenticated actual printer health separately from agent presence. Final acceptance requires an explicit fresh live synthetic job, verified physical output, and accurate terminal status on the dashboard.
+
+
+## Read-only printer health extension (protocol v1)
+
+The original heartbeat request and response remain unchanged. POST /wp-json/surfside/v1/kids-print-service/health using the same HTTPS Bearer token, Content-Type application/json, and a JSON body no larger than 65,536 bytes:
+
+```json
+{"protocol_version":1,"printers":[{"printer_id":"kids-printer-1","profile":"ql1110-dk1247","monitoring":"responding","blockers":[]}]}
+```
+
+Response: HTTP 200 with {"protocol_version":1,"accepted":true,"dispatch_enabled":false}. The same authentication and no-cache policy as heartbeat applies. Invalid rows, duplicate IDs, unknown or unscoped IDs, disabled printers, profile mismatches and unsupported blocker codes fail with 400. Reports are full snapshots: omitted IDs become unknown, not ready. Send a new snapshot approximately every 30 seconds. Only the currently validated development profile may report responding or unavailable. Other local mappings can report not_configured or profile_unvalidated with an empty blocker list. The Mac must never infer readiness from heartbeat or from a failed hardware probe.
+
+The monitoring enum is responding, unavailable, not_configured, profile_unvalidated. Responding requires successful SNMP and IPP checks; an empty blocker list means the existing combined preflight found no blockers, not that dispatch is authorized. Unavailable requires snmp_unavailable or ipp_unavailable. Other supported codes: no_media_error, cover_open, other_printer_error, no_media_detected, unrecognized_media, media_mismatch, non_normal_status, non_idle_phase, unrecognized_model, model_mismatch, ipp_not_ready. Never report speculative diagnoses, raw network addresses, raw SNMP output, credentials, job payloads or child data.
+
+WordPress retains one credential-generation-bound snapshot with server receipt time. Both heartbeat and health observations expire after 120 seconds; readiness is hidden when heartbeat, health, printer scope or configured profile no longer match. Credential revocation removes health, and rotation invalidates prior observations. This is operational information, not proof of physical output, exclusive ownership or authorization to dispatch. A client must freshly sample hardware for each report, rather than repeatedly republishing a cached ready observation.
+
+The Kids Admin dashboard polls a capability-checked, nonce-protected staff AJAX endpoint every 10 seconds while visible, without reloading the page. A refresh failure clears old readiness indicators. Staff status is intentionally separate from token provisioning, which remains Tools Admin-only. No new database schema upgrade is needed. Existing heartbeat-only clients remain compatible and show no health observation until the Mac health worker is deployed.
+
+Testing: first deploy this server extension and run the existing heartbeat worker; verify the connection updates without page refresh, and printer health remains unknown. Stop the worker and verify stale after 120 seconds plus polling latency. The next Mac PR will integrate actual SNMP/IPP observations and local printer mappings. No labels may print.
