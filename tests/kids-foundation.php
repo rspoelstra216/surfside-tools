@@ -42,9 +42,11 @@ $options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
 expect(surfside_kids_operational(), false, 'enable without installed schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 1;
 expect(surfside_kids_operational(), false, 'prior schema requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 3;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 2;
+expect(surfside_kids_operational(), false, 'schema v2 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 4;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 3;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -89,7 +91,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -280,4 +282,106 @@ expect($wpdb->rows['stations'][2]['enabled'],1,'station enabled persisted');
 expect($wpdb->rows['stations'][2]['printer_id'],1,'disabled printer retains assignment');
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
 expect(surfside_kids_save_equipment('stations',$station),'denied','disabled module denies equipment write');
-echo "Surfside Kids foundation, groups and equipment checks passed.\n";
+class KidsPrintQueueTestDatabase extends KidsEquipmentTestDatabase {
+    public $jobs = array();
+    public function get_results($sql,$mode) {
+        if (str_contains($sql,'fixture_surfside_kids_print_jobs')) {
+            $this->reads++;
+            return array_slice(array_reverse(array_values($this->jobs)),0,50);
+        }
+        return parent::get_results($sql,$mode);
+    }
+    public function prepare($sql,...$args) {
+        if (str_contains($sql,'fixture_surfside_kids_print_jobs')) return array($sql,$args[0]);
+        return parent::prepare($sql,...$args);
+    }
+    public function get_row($query,$mode) {
+        $this->reads++;
+        if (str_contains($query[0],'WHERE job_id')) return $this->jobs[$query[1]] ?? null;
+        if (str_contains($query[0],'WHERE active_printer_id')) {
+            foreach ($this->jobs as $row) if ($row['active_printer_id'] === $query[1]) return array('job_id'=>$row['job_id']);
+            return null;
+        }
+        throw new RuntimeException('Unexpected print query');
+    }
+    public function insert($table,$data,$formats) {
+        if ($table !== 'fixture_surfside_kids_print_jobs') return parent::insert($table,$data,$formats);
+        if (isset($this->jobs[$data['job_id']])) return false;
+        foreach ($this->jobs as $row) if ($row['active_printer_id'] === $data['active_printer_id']) return false;
+        $this->jobs[$data['job_id']] = $data;
+        $this->writes++;
+        return 1;
+    }
+    public function update($table,$data,$where,$formats,$where_formats) {
+        if ($table !== 'fixture_surfside_kids_print_jobs') return parent::update($table,$data,$where,$formats,$where_formats);
+        $id = $where['job_id'];
+        if (!isset($this->jobs[$id])) return 0;
+        foreach ($where as $key=>$value) if ($this->jobs[$id][$key] !== $value) return 0;
+        $this->jobs[$id] = array_merge($this->jobs[$id],$data);
+        $this->writes++;
+        return 1;
+    }
+}
+$wpdb = new KidsPrintQueueTestDatabase();
+$options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
+$role = 'kids-manager';
+$sql = implode("\n",surfside_kids_schema_sql());
+expect(str_contains($sql,'fixture_surfside_kids_print_jobs'),true,'v3 includes durable print queue');
+expect(str_contains($sql,'UNIQUE KEY active_printer_id (active_printer_id)'),true,'database enforces one pending job per printer');
+expect(str_contains($sql,'dispatch_eligible tinyint(1) unsigned NOT NULL DEFAULT 0'),true,'dispatch disabled by default');
+$wpdb->rows['printers'] = array(
+    1=>array('id'=>1,'slug'=>'kids-printer-1','name'=>'Development','profile'=>'ql1110-dk1247','enabled'=>1),
+    2=>array('id'=>2,'slug'=>'kids-printer-2','name'=>'Candidate','profile'=>'ql820nwbc-dk1234','enabled'=>1),
+    3=>array('id'=>3,'slug'=>'kids-printer-3','name'=>'Disabled','profile'=>'ql1110-dk1247','enabled'=>0),
+);
+$id = str_repeat('a',32);
+$second = str_repeat('b',32);
+$role = 'kids-volunteer';
+expect(surfside_kids_recent_print_jobs(),null,'volunteer cannot view queue configuration');
+expect(surfside_kids_queue_test_print($id,1),'denied','volunteer cannot enqueue');
+expect(surfside_kids_cancel_test_print($id),'denied','volunteer cannot cancel');
+expect($wpdb->reads+$wpdb->writes,0,'no unauthorized queue database access');
+$role = 'kids-manager';
+expect(array_column(surfside_kids_test_printers(),'id'),array(1),'only enabled validated development profile offered');
+expect(surfside_kids_queue_test_print($id,2),'print_invalid','candidate printer denied');
+expect(surfside_kids_queue_test_print($id,3),'print_invalid','disabled printer denied');
+expect(surfside_kids_queue_test_print('bad',1),'print_invalid','invalid request identifier denied');
+expect(surfside_kids_queue_test_print($id,999),'print_invalid','unknown printer denied');
+$_POST = array('print_job_id'=>$id,'print_printer_id'=>'1','surfside_kids_print_nonce'=>'invalid');
+try {
+    surfside_kids_handle_print_queue_action('queue_test_print');
+    throw new LogicException('Invalid print nonce accepted');
+} catch (RuntimeException $e) {
+    expect($e->getMessage(),'403','queue action requires nonce');
+}
+expect($wpdb->writes,0,'invalid request does not write');
+$_POST['surfside_kids_print_nonce'] = 'valid:surfside_kids_queue_test_print_'.$id;
+expect(surfside_kids_handle_print_queue_action('queue_test_print'),'print_queued','queue form stores durable job');
+expect($wpdb->jobs[$id]['state'],'queued','initial queued state');
+expect($wpdb->jobs[$id]['dispatch_eligible'],0,'development job permanently excluded from live dispatch');
+expect($wpdb->jobs[$id]['label_count'],1,'one synthetic label');
+expect($wpdb->jobs[$id]['printer_slug'],'kids-printer-1','logical printer snapshot');
+expect(surfside_kids_handle_print_queue_action('queue_test_print'),'print_duplicate','same submission idempotent');
+expect(surfside_kids_queue_test_print($id,2),'print_invalid','conflicting request identifier denied');
+expect(surfside_kids_queue_test_print($second,1),'print_busy','one outstanding test per printer');
+expect(count(surfside_kids_recent_print_jobs()),1,'one job persists');
+$_POST = array('print_job_id'=>$id,'surfside_kids_print_nonce'=>'valid:surfside_kids_queue_test_print_'.$id);
+try {
+    surfside_kids_handle_print_queue_action('cancel_test_print');
+    throw new LogicException('Wrong action nonce accepted');
+} catch (RuntimeException $e) {
+    expect($e->getMessage(),'403','cancel nonce bound to action');
+}
+$_POST['surfside_kids_print_nonce'] = 'valid:surfside_kids_cancel_test_print_'.$id;
+expect(surfside_kids_handle_print_queue_action('cancel_test_print'),'print_cancelled','queued test cancelled');
+expect($wpdb->jobs[$id]['active_printer_id'],null,'cancel releases printer slot');
+expect(surfside_kids_handle_print_queue_action('cancel_test_print'),'print_cancelled','cancel idempotent');
+expect(surfside_kids_queue_test_print($id,1),'print_duplicate','cancelled request cannot be replayed');
+expect(surfside_kids_queue_test_print($second,1),'print_queued','new request can use printer');
+expect(count(surfside_kids_recent_print_jobs()),2,'cancelled history retained');
+$wpdb->jobs[$second]['dispatch_eligible'] = 1;
+expect(surfside_kids_cancel_test_print($second),'print_invalid','future live job cannot be cancelled by development handler');
+$options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
+expect(surfside_kids_queue_test_print(str_repeat('c',32),1),'denied','disabled module denies queue action');
+expect(surfside_kids_recent_print_jobs(),null,'disabled module denies queue history');
+echo "Surfside Kids foundation, groups, equipment and print queue checks passed.\n";
