@@ -17,6 +17,13 @@ function surfside_kids_family_text($value,$limit,$required=false) {
     return $length > $limit || ($required && $text === '') ? null : $text;
 }
 
+/** Shared descriptive choices. These labels do not establish any permission. */
+function surfside_kids_relationship_options() {
+    return array('Parent','Mother','Father','Stepparent','Stepmother','Stepfather',
+        'Adoptive parent','Foster parent','Legal guardian','Grandparent','Grandmother','Grandfather',
+        'Sibling','Aunt','Uncle','Other relative','Family friend','Other');
+}
+
 /** Accept one initial guardian and up to eight children, all newly created. */
 function surfside_kids_family_registration_fields($raw) {
     if (!is_array($raw) || !isset($raw['name'],$raw['guardian'],$raw['children']) ||
@@ -41,6 +48,11 @@ function surfside_kids_family_registration_fields($raw) {
             if ($value === null) return null;
             $fields[$key] = $value;
         }
+        // Validate the actual submitted choice, not a sanitized approximation.
+        $relationship = $child['relationship'] ?? null;
+        if (!is_string($relationship) || ($relationship !== '' &&
+            !in_array($relationship,surfside_kids_relationship_options(),true))) return null;
+        $fields['relationship'] = $relationship;
         $birth = $child['birth_date'] ?? null;
         if (!is_string($birth)) return null;
         if ($birth !== '' && (!preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/',$birth,$parts) ||
