@@ -1666,3 +1666,72 @@ $wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$account
 $child_edit['revision']=$updated['children'][0]['revision'];
 expect(is_wp_error(surfside_kids_parent_update($hash_b,$child_edit)),true,'restricted parent cannot edit child even with fresh revision');
 echo "Parent profile management fixture checks passed.\n";
+
+
+// Parent safety uses fresh synthetic households and the shared safety repository.
+$wpdb=new KidsParentFixture();
+$two=$parent_raw;$two['children'][]=array_replace($two['children'][0],array('first_name'=>'Sibling'));
+$a=surfside_kids_parent_register($hash_a,$two);
+$b=surfside_kids_parent_register($hash_b,$parent_raw);
+$account=surfside_kids_parent_account($hash_a);
+$cid=$a['children'][0]['id'];$sibling=$a['children'][1]['id'];
+$view=surfside_kids_parent_safety_read($hash_a);
+$child=surfside_kids_family_edit_row($view,'children',$cid);
+$other=surfside_kids_family_edit_row($view,'children',$sibling);
+expect(count($child['people']),1,'own guardian visible for authorized child');
+expect($child['people'][0]['authorized'],true,'initial pickup grant visible');
+$add=array('action'=>'add_authorized_person','child_id'=>$cid,'revision'=>$child['revision'],
+    'profile'=>array('name'=>'Sample Grandparent','phone'=>'555-0123','relationship'=>'Grandparent'));
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_b,$add)),true,'cross-family safety mutation denied');
+$before=$wpdb->rows;$wpdb->fail_table='fixture_surfside_kids_family_audit';
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$add)),true,'safety audit failure denies save');
+expect($wpdb->rows,$before,'safety write rolls back with audit failure');
+$wpdb->fail_table='';
+$view=surfside_kids_parent_safety_update($hash_a,$add);
+$child=surfside_kids_family_edit_row($view,'children',$cid);
+$person=null;
+foreach ($child['people'] as $p) if ($p['type']==='external') $person=$p;
+expect($person['authorized'],true,'new pickup person explicitly authorized');
+expect(isset($person['phone']),false,'external contact not exposed');
+expect(surfside_kids_family_edit_row($view,'children',$sibling),$other,'sibling pickup unaffected');
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$add)),true,'stale child safety revision denied');
+$restrict=array('action'=>'restrict_pickup','child_id'=>$cid,'subject_id'=>$person['id'],'revision'=>$child['revision'],
+    'profile'=>array('note'=>'Synthetic confidential restriction note'));
+$view=surfside_kids_parent_safety_update($hash_a,$restrict);
+$child=surfside_kids_family_edit_row($view,'children',$cid);
+$person=surfside_kids_family_edit_row($child,'people',$person['id']);
+expect($person['restricted'],true,'restriction active immediately');
+expect($person['authorized'],false,'restriction revokes pickup');
+expect(str_contains(json_encode($view),'Synthetic confidential restriction note'),false,'confidential restriction note not projected');
+$grant=array('action'=>'external_pickup','child_id'=>$cid,'subject_id'=>$person['id'],'revision'=>$child['revision'],'profile'=>array('state'=>'granted'));
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$grant)),true,'restricted person cannot be reauthorized');
+$removal=array_replace($restrict,array('action'=>'request_restriction_removal','revision'=>$child['revision'],'profile'=>array('note'=>'Request review')));
+$view=surfside_kids_parent_safety_update($hash_a,$removal);
+$child=surfside_kids_family_edit_row($view,'children',$cid);
+$person=surfside_kids_family_edit_row($child,'people',$person['id']);
+expect($person['restriction_state'],'removal_requested','parent may request removal');
+expect($person['restricted'],true,'pending restriction remains active');
+$approve=array_replace($removal,array('action'=>'approve_restriction_removal','revision'=>$child['revision']));
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$approve)),true,'parent cannot approve removal');
+$self=array('action'=>'edit_pickup','child_id'=>$cid,'subject_id'=>$account['guardian_id'],'revision'=>$child['revision'],'profile'=>array('state'=>'granted'));
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$self)),true,'parent cannot grant own pickup permission');
+$consent=$view['consent'];
+$sms=array('action'=>'sms_consent','revision'=>$consent['revision'],'profile'=>array('state'=>'granted','attest'=>false,
+    'phone'=>$consent['phone'],'version'=>$consent['version']));
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$sms)),true,'consent requires explicit agreement');
+$sms['profile']['attest']=true;
+$view=surfside_kids_parent_safety_update($hash_a,$sms);
+expect($view['consent']['state'],'accepted','parent consent accepted');
+$last=end($wpdb->rows['fixture_surfside_kids_safety_events']);
+expect($last['actor_firebase_hash'],$hash_a,'parent safety actor attributed');
+expect(json_decode($last['details'],true)['source'],'parent_self_service','self-service consent source');
+$sms['revision']=$view['consent']['revision'];$sms['profile']=array('state'=>'revoked');
+$view=surfside_kids_parent_safety_update($hash_a,$sms);
+expect($view['consent']['state'],'not_accepted','parent may withdraw consent');
+// Staff revocation of manage access hides the entire child safety projection.
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$account['family_id'],'child_id'=>$cid,
+    'subject_id'=>$account['guardian_id'],'kind'=>'guardian_manage','revision'=>2,'state'=>'revoked','details'=>'[]');
+$view=surfside_kids_parent_safety_read($hash_a);
+expect(surfside_kids_family_edit_row($view,'children',$cid),null,'revoked management hides child safety');
+expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$grant)),true,'revoked management blocks safety mutation');
+echo "Parent pickup, restriction and consent fixture checks passed.\n";

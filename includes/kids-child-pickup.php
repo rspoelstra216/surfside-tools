@@ -12,7 +12,13 @@ function surfside_kids_pickup_state_valid($state) {
  * interpreted as permission. Restriction and actual release checks are future work.
  */
 function surfside_kids_test_family_pickup($family) {
-    if (!surfside_kids_family_access() || !surfside_kids_family_id_valid($family)) return null;
+    if (!surfside_kids_family_access()) return null;
+    return surfside_kids_test_family_pickup_internal($family);
+}
+
+/** Internal repository read; caller must establish household/child scope first. */
+function surfside_kids_test_family_pickup_internal($family) {
+    if (!surfside_kids_family_id_valid($family)) return null;
     global $wpdb;
     $t=surfside_kids_family_table_names();
     $sql="SELECT e.child_id,e.guardian_id,e.revision,e.state,e.actor_user_id,e.recorded_at

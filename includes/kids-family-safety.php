@@ -24,7 +24,13 @@ function surfside_kids_safety_restricted($profile,$child,$subject) {
 
 /** Read only latest events, and filter to exclusive test-household members. */
 function surfside_kids_safety_read($family,$care) {
-    if (!surfside_kids_family_access() || !surfside_kids_family_id_valid($family)) return null;
+    if (!surfside_kids_family_access()) return null;
+    return surfside_kids_safety_read_internal($family,$care);
+}
+
+/** Internal repository read; caller must establish household/child scope first. */
+function surfside_kids_safety_read_internal($family,$care) {
+    if (!surfside_kids_family_id_valid($family)) return null;
     global $wpdb;
     $t=surfside_kids_family_table_names();
     $eligible=$wpdb->get_results($wpdb->prepare("SELECT g.guardian_id FROM {$t['family_guardians']} g
@@ -65,7 +71,7 @@ function surfside_kids_safety_read($family,$care) {
     return array('guardians'=>$guardians,'events'=>$events);
 }
 
-function surfside_kids_safety_append($family,$child,$subject,$kind,$current,$state,$details,$marker) {
+function surfside_kids_safety_append($family,$child,$subject,$kind,$current,$state,$details,$marker,$firebase_hash=null) {
     $next=(int)($current['revision'] ?? 0)+1;
     $states=surfside_kids_safety_states();
     if ($next<1 || $next>2147483647 || !isset($states[$kind]) || !in_array($state,$states[$kind],true)) return false;
@@ -73,7 +79,7 @@ function surfside_kids_safety_append($family,$child,$subject,$kind,$current,$sta
     if (!is_string($json)) return false;
     return surfside_kids_family_insert(surfside_kids_family_table_names()['safety_events'],array(
         'family_id'=>$family,'child_id'=>$child,'subject_id'=>$subject,'kind'=>$kind,'revision'=>$next,
-        'state'=>$state,'details'=>$json,'actor_user_id'=>(int)get_current_user_id(),'recorded_at'=>gmdate('Y-m-d H:i:s')),$marker);
+        'state'=>$state,'details'=>$json,'actor_user_id'=>$firebase_hash===null?(int)get_current_user_id():0,'recorded_at'=>gmdate('Y-m-d H:i:s'))+($firebase_hash===null?array():array('actor_firebase_hash'=>$firebase_hash)),$marker);
 }
 
 function surfside_kids_family_audit_append($family,$action,$subject,$child,$marker) {
@@ -143,19 +149,19 @@ function surfside_kids_sms_phone_change($profile,$family,$subject,$new_phone,$ma
 }
 
 /** On restriction creation, withdraw preexisting grants; removal never restores them. */
-function surfside_kids_safety_revoke_grants($profile,$family,$child,$subject,$external,$marker) {
+function surfside_kids_safety_revoke_grants($profile,$family,$child,$subject,$external,$marker,$firebase_hash=null) {
     if (!$external) {
         $pickup=surfside_kids_pickup_record($profile,$subject,$child);
         if (($pickup['state'] ?? '')==='granted') {
             $next=(int)$pickup['revision']+1;
             if ($next>2147483647 || !surfside_kids_family_insert(surfside_kids_family_table_names()['pickup_events'],array(
                 'child_id'=>$child,'guardian_id'=>$subject,'revision'=>$next,'state'=>'revoked',
-                'actor_user_id'=>(int)get_current_user_id(),'recorded_at'=>gmdate('Y-m-d H:i:s')),$marker)) return false;
+                'actor_user_id'=>$firebase_hash===null?(int)get_current_user_id():0,'recorded_at'=>gmdate('Y-m-d H:i:s'))+($firebase_hash===null?array():array('actor_firebase_hash'=>$firebase_hash)),$marker)) return false;
         }
     }
     foreach ($external ? array('external_pickup') : array('guardian_checkin','guardian_manage') as $kind) {
         $current=surfside_kids_safety_event($profile,$kind,$child,$subject);
-        if (($current['state'] ?? '')==='granted' && !surfside_kids_safety_append($family,$child,$subject,$kind,$current,'revoked',array(),$marker)) return false;
+        if (($current['state'] ?? '')==='granted' && !surfside_kids_safety_append($family,$child,$subject,$kind,$current,'revoked',array(),$marker,$firebase_hash)) return false;
     }
     return true;
 }
