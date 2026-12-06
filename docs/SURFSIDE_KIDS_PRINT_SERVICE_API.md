@@ -209,3 +209,30 @@ PY
 Refresh the print queue to confirm Simulated result — no labels printed. Repeat the exact script to prove terminal replay. Keep the saved claim file until the result is confirmed; only after terminal confirmation, archive the file or choose a new filename for a separate test. No hardware or physical labels are involved. The smoke client is not a production worker.
 
 Next: implement persistent Mac protocol claim handling and test interruption/replay, then add a separate explicitly enabled live synthetic job contract with verified IPP output evidence. Queue-only and protocol-only rows must never be converted.
+
+
+## Explicit single-label physical test contract (schema v5)
+
+This milestone adds a separate live_test kind and live_evidence field. Tools Admin must explicitly upgrade the schema. Existing synthetic_test and protocol_test rows are permanently ineligible for physical dispatch. The old claim/result, heartbeat and health contracts remain byte-for-byte compatible; their dispatch_enabled=false describes those non-printing protocols, not the new live contract.
+
+A Tools Admin can authorize a fresh **Physical test — one label** in the queue, with a separate confirmation checkbox. A compatible Mac worker must be explicitly enabled for live tests (not implemented in this server PR). Do not queue a physical test until that worker is ready: authorization expires ten minutes after creation. Only the validated ql1110-dk1247 development printer, currently enabled and credential-authorized, is eligible. No real child data.
+
+All routes are authenticated HTTPS POST JSON, scoped to the printer and original credential generation. Responses are private/no-store. Use the same persistent claim ID rules as the simulation, but a separate live ledger, never a simulation claim ID. Envelope:
+
+```json
+{"protocol_version":1,"live_test_only":true,"send_granted":false,"job":{"job_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","claim_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","printer_id":"kids-printer-1","profile":"ql1110-dk1247","kind":"live_test","label_count":1,"state":"claimed","dispatch_eligible":true,"evidence":null}}
+```
+
+- POST /wp-json/surfside/v1/kids-print-service/live-claim: same exact request as the protocol-only claim route (protocol_version, printer_id, claim_id). Returns job:null when no eligible live job exists, or the durable claimed/replayed row. Never grants transmission. A claim ID belonging to another kind, printer or generation conflicts.
+- POST /wp-json/surfside/v1/kids-print-service/live-start: same request plus job_id. Only the successful claimed -> sending compare-and-set returns send_granted=true. Requires current scope, enabled validated profile, recent ready health and heartbeat, and authorization within ten minutes. Replay always returns send_granted=false. A lost response is NOT permission to transmit; preserve local state and reconcile. The Mac must commit its local sending intent before this request and independently verify fresh printer preflight and pinned identity before any transmission. Never send on a claim alone, after timeout or after restart from sending. A start grant cannot recall an already transmitted label.
+- POST /wp-json/surfside/v1/kids-print-service/live-result: start request plus outcome and evidence. Accepted outcomes submitted, completed, uncertain. The original authenticated agent must report actual IPP observations after matching the physical printer UUID, exact job ID, job UUID and job name. Use job name surfside-<claim_id> when submitting. A submitted observation is nonterminal and retains the printer slot; completed requires IPP state completed, exact reason job-completed-successfully and impressions_completed=1. Evidence is an exact object:
+
+```json
+{"printer_uuid":"urn:uuid:00000000-0000-4000-8000-000000000001","ipp_job_id":42,"ipp_job_uuid":"urn:uuid:00000000-0000-4000-8000-000000000002","ipp_job_name":"surfside-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","job_state":"completed","job_state_reasons":"job-completed-successfully","impressions_completed":1}
+```
+
+Submitted evidence uses pending, pending-held, processing or processing-stopped, machine-readable IPP reason(s) (comma-delimited), and null/0/1 impressions. Identity cannot change and observed counts cannot decrease. A completed observation releases the slot. Uncertain uses evidence:null, retains any previously recorded evidence and holds the printer slot. It can only be resolved to completed on verified matching evidence through this contract; there is deliberately no automatic retry, lease expiry, discard or release of potentially printed jobs. Evidence is an authenticated Mac report, not an independent WordPress query of the printer. Do not claim completion from submission success or printer idle state.
+
+Results are accepted only after a send grant was durably recorded, even if the printer is subsequently disabled. Exact result replay is idempotent. A Tools Admin may cancel a live job only while queued or claimed, before a grant; a cancelled claim replay never grants transmission. Credential rotation invalidates access to the old claim; do not rotate or revoke during unresolved physical jobs, or bypass the hold by deleting job records. Operator reconciliation and credential recovery for those cases remain separate work. Existing protocol-only cancellation cannot touch live jobs.
+
+Server acceptance: after CI, merge/deploy, explicitly upgrade schema v4 to v5. Verify configuration, existing queue history, normal heartbeat and health remain intact and a protocol-only test still simulates. Confirm physical test form is separate. **Do not queue a physical job or manually exercise live-start until the opt-in Mac live worker is implemented and reviewed.** No labels should print in this PR. The next Mac milestone will integrate the one-label renderer, persistent send intent, one-time grant, pinned IPP identity and verified results. Production QL-820NWBc remains unvalidated.
