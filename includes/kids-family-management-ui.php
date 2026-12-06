@@ -83,9 +83,9 @@ function surfside_kids_profile_relationship_form($profile,$child,$guardian) {
 function surfside_kids_profile_relationship_forms($profile,$child) {
     if (!surfside_kids_family_access()) return;
     ?>
-    <section class="surfside-kids-profile-section">
-        <h4>Guardians</h4>
-        <?php if (!$profile['guardians']) : ?><p>No guardians listed.</p><?php endif; ?>
+    <details class="surfside-kids-profile-section">
+        <summary>Family relationships &amp; permissions</summary>
+        <?php if (!$profile['guardians']) : ?><p>No parents or guardians listed.</p><?php endif; ?>
         <?php foreach ($profile['guardians'] as $guardian) :
             $id=$guardian['id']; $cid=$child['id'];
             $current=surfside_kids_family_relationship_row($profile,$id,$cid);
@@ -112,7 +112,7 @@ function surfside_kids_profile_relationship_forms($profile,$child) {
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>
-    </section>
+    </details>
     <?php
 }
 
