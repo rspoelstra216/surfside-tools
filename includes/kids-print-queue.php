@@ -72,9 +72,9 @@ function surfside_kids_queue_test_print($job_id, $printer_id, $kind = 'synthetic
         'profile'=>$printer['profile'], 'kind'=>$kind, 'label_count'=>1,
         'state'=>'queued', 'dispatch_eligible'=>$kind === 'live_test' ? 1 : 0, 'active_printer_id'=>$printer_id,
         'created_at'=>$now, 'updated_at'=>$now, 'reason'=>$kind === 'live_test' ? 'live_test_requested' : ($kind === 'protocol_test' ? 'protocol_only' : 'development_only'),
-        'claim_id'=>null, 'claim_generation'=>null,
+        'claim_id'=>null, 'claim_generation'=>null, 'live_evidence'=>null,
     );
-    $result = $wpdb->insert($table, $data, array('%s','%d','%s','%s','%s','%d','%s','%d','%d','%s','%s','%s','%s','%s'));
+    $result = $wpdb->insert($table, $data, array('%s','%d','%s','%s','%s','%d','%s','%d','%d','%s','%s','%s','%s','%s','%s'));
     if ($result === 1) return $kind === 'live_test' ? 'print_live_queued' : ($kind === 'protocol_test' ? 'print_protocol_queued' : 'print_queued');
     // Unique job and active-printer keys make concurrent duplicate submissions safe.
     $prior = surfside_kids_print_job($job_id);
