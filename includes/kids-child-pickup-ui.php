@@ -55,8 +55,8 @@ function surfside_kids_child_pickup_panel($profile,$child) {
     if (!surfside_kids_family_access()) return;
     $cid=$child['id'];
     ?>
-    <section class="surfside-kids-profile-section">
-        <h4>Authorized pickup</h4>
+    <details class="surfside-kids-profile-section">
+        <summary>Authorized pickup</summary>
         <?php if (!array_key_exists($cid,$profile['care'])) : ?>
             <p class="surfside-kids-meta">Pickup settings unavailable for a shared household profile.</p>
         <?php else :
@@ -76,6 +76,6 @@ function surfside_kids_child_pickup_panel($profile,$child) {
                 <?php surfside_kids_safety_new_person_form($profile,$cid,'add_authorized_person'); ?>
             </details>
         <?php endif; ?>
-    </section>
+    </details>
     <?php
 }

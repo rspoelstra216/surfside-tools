@@ -80,8 +80,8 @@ function surfside_kids_child_safety_panel($profile,$child) {
     if (!surfside_kids_family_access()) return;
     $id=$child['id'];
     ?>
-    <section class="surfside-kids-profile-section">
-        <h4>Pickup restrictions</h4>
+    <details class="surfside-kids-profile-section">
+        <summary>Pickup restrictions</summary>
         <?php if (!array_key_exists($id,$profile['care'])) : ?>
             <p class="surfside-kids-meta">Restriction settings unavailable for a shared household profile.</p>
         <?php else :
@@ -128,7 +128,7 @@ function surfside_kids_child_safety_panel($profile,$child) {
                 <?php surfside_kids_safety_new_person_form($profile,$id,'add_restricted_person'); ?>
             </details>
         <?php endif; ?>
-    </section>
+    </details>
     <?php
 }
 
@@ -139,18 +139,24 @@ function surfside_kids_guardian_sms_panel($profile,$guardian) {
         ($row['details']['version'] ?? null)===surfside_kids_sms_version();
     ?>
     <details class="surfside-kids-profile-edit">
-        <summary>Text message consent — <?php echo $granted?'Recorded':'Not recorded'; ?></summary>
-        <?php if ($guardian['phone']==='') : ?><p>Add a phone number before recording consent.</p><?php endif; ?>
-        <?php surfside_kids_family_edit_form_start('sms_consent',$profile['family']['id'],$guardian['id'],'',$row); ?>
-        <input type="hidden" name="profile[state]" value="<?php echo $granted?'revoked':'granted'; ?>">
-        <?php if (!$granted) : ?>
-            <input type="hidden" name="profile[phone]" value="<?php echo esc_attr($guardian['phone']); ?>">
-            <input type="hidden" name="profile[version]" value="<?php echo esc_attr(surfside_kids_sms_version()); ?>">
-            <p><?php echo esc_html(surfside_kids_sms_disclosure()); ?></p>
-            <label><input type="checkbox" name="profile[attest]" value="1" required> Guardian explicitly agreed to the above disclosure.</label>
+        <summary>Text message consent — <?php echo $granted?'Accepted':'Not accepted'; ?></summary>
+        <?php if (!$granted && $guardian['phone']==='') : ?>
+            <p>Add a phone number before recording consent.</p>
+        <?php else :
+            surfside_kids_family_edit_form_start('sms_consent',$profile['family']['id'],$guardian['id'],'',$row,'surfside-kids-consent-form'); ?>
+            <input type="hidden" name="profile[state]" value="<?php echo $granted?'revoked':'granted'; ?>">
+            <?php if ($granted) : ?>
+                <p>Consent accepted for <?php echo esc_html($guardian['phone']); ?>.</p>
+                <p class="surfside-kids-meta"><?php echo esc_html(surfside_kids_local_timestamp($row['recorded_at'])); ?></p>
+            <?php else : ?>
+                <input type="hidden" name="profile[phone]" value="<?php echo esc_attr($guardian['phone']); ?>">
+                <input type="hidden" name="profile[version]" value="<?php echo esc_attr(surfside_kids_sms_version()); ?>">
+                <p class="surfside-kids-meta">Record consent only with <?php echo esc_html($guardian['first_name']); ?>’s agreement.</p>
+                <p><?php echo esc_html(surfside_kids_sms_disclosure()); ?></p>
+                <label class="surfside-kids-consent-check"><input type="checkbox" name="profile[attest]" value="1" required><span>I agree to receive text messages.</span></label>
+            <?php endif; ?>
+            <?php surfside_kids_profile_save_button($granted?'Withdraw consent':'Save consent'); ?>
         <?php endif; ?>
-        <?php surfside_kids_profile_save_button($granted?'Withdraw consent':'Record test consent'); ?>
-        <p class="surfside-kids-meta">Test consent only. Text messaging is not enabled.</p>
     </details>
     <?php
 }
