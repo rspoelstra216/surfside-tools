@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 4;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 5;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -108,6 +108,7 @@ function surfside_kids_schema_sql() {
             reason varchar(64) NOT NULL,
             claim_id char(32) DEFAULT NULL,
             claim_generation char(32) DEFAULT NULL,
+            live_evidence text DEFAULT NULL,
             PRIMARY KEY  (job_id),
             UNIQUE KEY claim_id (claim_id),
             UNIQUE KEY active_printer_id (active_printer_id),
@@ -124,7 +125,7 @@ function surfside_kids_verify_schema() {
             'requires_label','requires_guardian_pickup','enabled','sort_order'),
         'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
         'printers' => array('id','slug','name','location','profile','enabled'),
-        'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation'),
+        'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
     );
     foreach (surfside_kids_table_names() as $key => $table) {
         // Table names are constructed exclusively from WordPress's trusted prefix.
@@ -185,7 +186,7 @@ function surfside_kids_handle_foundation_action() {
             surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-service', 303);
         exit;
     }
-    if (in_array($action, array('queue_test_print','queue_protocol_test','cancel_test_print'), true)) {
+    if (in_array($action, array('queue_test_print','queue_protocol_test','queue_live_test','cancel_live_test','cancel_test_print'), true)) {
         $result = surfside_kids_handle_print_queue_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
             surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-queue', 303);
@@ -276,10 +277,11 @@ function surfside_kids_foundation_shortcode() {
         'equipment_limit'=>'The configuration limit has been reached.',
         'equipment_failed'=>'Configuration could not be saved or loaded. Review the database before retrying.',
         'print_queued'=>'Development test job queued. This request is not eligible for physical printing.',
+        'print_live_queued'=>'Physical test queued: one synthetic label, awaiting a compatible live Mac worker.',
         'print_protocol_queued'=>'Protocol test queued. The Mac may claim it and simulate a result; no paper will print.',
         'print_duplicate'=>'This request already exists; no duplicate job was created.',
         'print_cancelled'=>'Development test job cancelled.',
-        'print_busy'=>'A pending job already exists for this printer. Cancel it before creating another.',
+        'print_busy'=>'A pending job already exists for this printer. Resolve it before creating another.',
         'print_invalid'=>'Invalid job or unavailable test printer.',
         'print_failed'=>'The queue operation could not be confirmed. Review job history before retrying.',
         'service_saved'=>'Print service credential configured. Connect the Mac to test the heartbeat.',
@@ -299,7 +301,7 @@ function surfside_kids_foundation_shortcode() {
             <h2>Development foundation</h2>
             <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
             <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : ($installed > SURFSIDE_KIDS_SCHEMA_VERSION ? 'Newer schema — update plugin' : ($installed > 0 ? 'Upgrade required' : 'Setup required'))); ?></p>
-            <p>Live check-in, family registration, attendance, pickup and printing are not available yet. Continue using KidCheck.</p>
+            <p>Live check-in, family registration, attendance and pickup are not available yet. Printing is limited to explicitly authorized synthetic tests. Continue using KidCheck.</p>
             <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0 && strpos($result, 'equipment_') !== 0 && strpos($result, 'print_') !== 0 && strpos($result, 'service_') !== 0) : ?>
                 <p role="status"><?php echo esc_html($notices[$result]); ?></p>
             <?php endif; ?>
@@ -337,3 +339,4 @@ require_once __DIR__ . '/kids-print-queue.php';
 require_once __DIR__ . '/kids-print-service.php';
 require_once __DIR__ . '/kids-printer-health.php';
 require_once __DIR__ . '/kids-print-claims.php';
+require_once __DIR__ . '/kids-live-print.php';
