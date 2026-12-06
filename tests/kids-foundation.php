@@ -51,9 +51,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 4;
 expect(surfside_kids_operational(), false, 'schema v4 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 5;
 expect(surfside_kids_operational(), false, 'schema v5 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 7;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 6;
+expect(surfside_kids_operational(), false, 'schema v6 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 8;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 7;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -103,7 +105,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -892,7 +894,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v6 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v7 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -902,3 +904,140 @@ $wpdb->bad_engine=false;
 $wpdb->missing_column=true;
 expect(surfside_kids_verify_schema(),false,'missing child column fails upgrade');
 echo "Family storage checks passed.\n";
+
+
+// Family registration uses new test-only households with durable creator attribution.
+function get_current_user_id() { return $GLOBALS['family_actor'] ?? 0; }
+function is_email($value) { return filter_var($value,FILTER_VALIDATE_EMAIL) !== false; }
+$family_actor=123;
+$ssl=true;
+$logged_in=true;
+$role='admin';
+expect(surfside_kids_dashboard_view('families'),'families','authorized administrator families view');
+expect(str_contains($family_sql,'is_test tinyint(1) unsigned NOT NULL DEFAULT 0'),true,'explicit test marker');
+expect(str_contains($family_sql,'created_by_user_id bigint(20) unsigned DEFAULT NULL'),true,'creation actor field');
+$raw_family=array('name'=>'Example family','guardian'=>array('first_name'=>'Sample','last_name'=>'Guardian','phone'=>'555-0100','email'=>'sample@example.invalid'),
+    'children'=>array(array('first_name'=>'Sample','last_name'=>'Child','preferred_name'=>'','grade'=>'2','relationship'=>'Parent','birth_date'=>'2019-02-28','preferred_group_id'=>'1')));
+expect(surfside_kids_family_registration_fields($raw_family)['children'][0]['preferred_group_id'],1,'valid registration fields');
+$bad_family=$raw_family;
+$bad_family['children'][0]['birth_date']='2019-02-29';
+expect(surfside_kids_family_registration_fields($bad_family),null,'reject impossible birthday');
+$bad_family=$raw_family;
+$bad_family['children'][0]['preferred_group_id']='1 OR 1=1';
+expect(surfside_kids_family_registration_fields($bad_family),null,'reject invalid group identifier');
+$bad_family=$raw_family;
+$bad_family['guardian']['email']='not-an-email';
+expect(surfside_kids_family_registration_fields($bad_family),null,'reject invalid email');
+$bad_family=$raw_family;
+$bad_family['children']=array_fill(0,9,$raw_family['children'][0]);
+expect(surfside_kids_family_registration_fields($bad_family),null,'bounded registration size');
+
+class KidsFamilyRegistrationFixture {
+    public $prefix='fixture_';
+    public $last_error='';
+    public $rows=array();
+    public $reads=0;
+    public $writes=0;
+    public $fail_table='';
+    public $reconnect_table='';
+    public $marker=null;
+    public $snapshot=null;
+    public $suppressed=false;
+    public function suppress_errors($value) { $old=$this->suppressed; $this->suppressed=$value; return $old; }
+    public function prepare($sql,...$args) { return array($sql,$args); }
+    public function get_row($query,$mode) {
+        $this->reads++;
+        if (str_contains($query[0],'fixture_surfside_kids_families')) {
+            foreach ($this->rows['fixture_surfside_kids_families'] ?? array() as $row) {
+                if ($row['id'] === $query[1][0] && (!str_contains($query[0],'AND is_test=1') || $row['is_test']===1)) return $row;
+            }
+        }
+        return null;
+    }
+    public function get_results($query,$mode) {
+        $this->reads++;
+        if (is_string($query) && str_contains($query,'fixture_surfside_kids_groups')) return array(
+            array('id'=>1,'name'=>'Kids Cove','enabled'=>1),array('id'=>2,'name'=>'Nursery','enabled'=>0));
+        if (is_string($query) && str_contains($query,'fixture_surfside_kids_families')) return array_values(array_filter(
+            $this->rows['fixture_surfside_kids_families'] ?? array(),static function($row){return $row['is_test']===1;}));
+        throw new RuntimeException('Unexpected registration fixture query');
+    }
+    public function query($query) {
+        $this->last_error='';
+        if ($query==='START TRANSACTION') { $this->snapshot=$this->rows; return 0; }
+        if ($query==='COMMIT') { $this->snapshot=null; return 0; }
+        if ($query==='ROLLBACK') { if ($this->snapshot!==null) $this->rows=$this->snapshot; $this->snapshot=null; return 0; }
+        if ($query==='SET @surfside_kids_registration = NULL') { $this->marker=null; return 0; }
+        if (is_array($query) && $query[0]==='SET @surfside_kids_registration = %s') { $this->marker=$query[1][0]; return 0; }
+        if (!is_array($query) || !preg_match('/\AINSERT INTO (\w+) \(([^)]+)\) SELECT (.+) WHERE @surfside_kids_registration = %s\z/',$query[0],$parts)) throw new RuntimeException('Unexpected write');
+        $table=$parts[1];
+        $args=$query[1];
+        $marker=array_pop($args);
+        if ($table===$this->reconnect_table) {
+            if ($this->snapshot!==null) $this->rows=$this->snapshot;
+            $this->snapshot=null; $this->marker=null;
+        }
+        if ($marker!==$this->marker || $this->snapshot===null) return 0;
+        if ($table===$this->fail_table) return false;
+        $row=array();
+        $columns=explode(',',$parts[2]);
+        $values=explode(',',$parts[3]);
+        foreach ($columns as $i=>$column) $row[$column]=$values[$i]==='NULL' ? null : array_shift($args);
+        if ($table==='fixture_surfside_kids_families') {
+            foreach ($this->rows[$table] ?? array() as $old) if ($old['id']===$row['id']) return false;
+        }
+        $this->rows[$table][]=$row;
+        $this->writes++;
+        return 1;
+    }
+}
+$wpdb=new KidsFamilyRegistrationFixture();
+$req_id=str_repeat('1',32);
+$role='kids-volunteer';
+expect(surfside_kids_dashboard_view('families'),'printing','volunteer cannot select families');
+expect(surfside_kids_create_test_family($req_id,$raw_family),'family_denied','volunteer registration denied');
+expect(surfside_kids_test_family_list(),null,'volunteer family list denied');
+expect(surfside_kids_test_family_profile($req_id),null,'volunteer profile denied');
+expect($wpdb->reads,0,'unauthorized family actions do not read data');
+$role='kids-manager';
+$ssl=false;
+expect(surfside_kids_create_test_family($req_id,$raw_family),'family_denied','HTTPS required');
+$ssl=true;
+$family_actor=0;
+expect(surfside_kids_create_test_family($req_id,$raw_family),'family_denied','authenticated actor required');
+$family_actor=123;
+$_POST=array('family_request_id'=>$req_id,'surfside_kids_family_nonce'=>'invalid','family'=>$raw_family);
+try {
+    surfside_kids_handle_family_create();
+    throw new LogicException('Invalid registration nonce accepted');
+} catch (RuntimeException $e) { expect($e->getMessage(),'403','registration requires bound nonce'); }
+$bad_family=$raw_family;
+$bad_family['children'][0]['preferred_group_id']='2';
+expect(surfside_kids_create_test_family($req_id,$bad_family),'family_invalid','disabled preferred group rejected');
+expect($wpdb->writes,0,'no writes before validation');
+$wpdb->fail_table='fixture_surfside_kids_family_children';
+expect(surfside_kids_create_test_family($req_id,$raw_family),'family_failed','failed membership fails registration');
+expect($wpdb->rows,array(),'rollback removes partial registration');
+$wpdb->fail_table='';
+$wpdb->reconnect_table='fixture_surfside_kids_children';
+expect(surfside_kids_create_test_family($req_id,$raw_family),'family_failed','lost session fails closed');
+expect($wpdb->rows,array(),'session marker prevents orphan writes after reconnect');
+$wpdb->reconnect_table='';
+$raw_family['children'][]=array_merge($raw_family['children'][0],array('first_name'=>'Second','relationship'=>'','preferred_group_id'=>''));
+$_POST=array('family_request_id'=>$req_id,'surfside_kids_family_nonce'=>'valid:surfside_kids_create_test_family_'.$req_id,'family'=>$raw_family);
+expect(surfside_kids_handle_family_create(),'family_created','authorized registration creates family');
+expect(count($wpdb->rows['fixture_surfside_kids_families']),1,'one household');
+expect(count($wpdb->rows['fixture_surfside_kids_guardians']),1,'one independent guardian');
+expect(count($wpdb->rows['fixture_surfside_kids_children']),2,'two independent children');
+expect(count($wpdb->rows['fixture_surfside_kids_family_children']),2,'both household memberships');
+expect(count($wpdb->rows['fixture_surfside_kids_child_guardians']),1,'only explicit descriptive relationship stored');
+expect($wpdb->rows['fixture_surfside_kids_families'][0]['is_test'],1,'test registration explicitly marked');
+expect($wpdb->rows['fixture_surfside_kids_families'][0]['created_by_user_id'],123,'creator attribution persisted');
+$writes=$wpdb->writes;
+expect(surfside_kids_handle_family_create(),'family_duplicate','replay does not create second family');
+expect($wpdb->writes,$writes,'replay does not write');
+$family_actor=124;
+expect(surfside_kids_handle_family_create(),'family_failed','another actor cannot replay creation request');
+expect($wpdb->writes,$writes,'cross-actor replay does not mutate');
+expect(count(surfside_kids_test_family_list()),1,'admin can list test family');
+echo "Family registration checks passed.\n";
