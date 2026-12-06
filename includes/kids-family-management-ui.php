@@ -2,10 +2,10 @@
 /** Compact profile management forms; server revalidates every action and target. */
 if (!defined('ABSPATH')) { exit; }
 
-function surfside_kids_family_edit_form_start($action,$family,$person,$child,$row) {
+function surfside_kids_family_edit_form_start($action,$family,$person,$child,$row,$class='') {
     $revision=surfside_kids_family_revision($row);
     ?>
-    <form method="post" action="<?php echo esc_url(surfside_kids_dashboard_url('families')); ?>" autocomplete="off">
+    <form method="post" action="<?php echo esc_url(surfside_kids_dashboard_url('families')); ?>" autocomplete="off"<?php if ($class!=='') : ?> class="<?php echo esc_attr($class); ?>"<?php endif; ?>>
         <?php foreach (array('surfside_kids_action'=>'manage_test_family','family_edit_action'=>$action,
             'family_id'=>$family,'person_id'=>$person,'child_id'=>$child,'family_revision'=>$revision,
             'surfside_kids_family_nonce'=>wp_create_nonce(surfside_kids_family_edit_nonce_action($action,$family,$person,$child,$revision))) as $key=>$value) : ?>
