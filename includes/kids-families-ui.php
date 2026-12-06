@@ -127,6 +127,7 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                     <?php if ($g['email'] !== '') : ?><p><?php echo esc_html($g['email']); ?></p><?php endif; ?>
                     <details class="surfside-kids-profile-edit"><summary>Edit contact information</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'guardian',$g,$groups); ?></details>
                     <?php surfside_kids_guardian_sms_panel($profile,$g); ?>
+                    <?php surfside_kids_invite_panel($profile,$g); ?>
                 </div>
             <?php endforeach; ?>
         </div>
