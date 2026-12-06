@@ -3,7 +3,7 @@
 if (!defined('ABSPATH')) { exit; }
 
 function surfside_kids_safety_actions() {
-    return array('add_pickup_person','external_pickup','guardian_checkin','guardian_manage',
+    return array('add_pickup_person','add_authorized_person','add_restricted_person','external_pickup','guardian_checkin','guardian_manage',
         'restrict_pickup','request_restriction_removal','approve_restriction_removal','decline_restriction_removal','sms_consent');
 }
 
@@ -101,7 +101,7 @@ function surfside_kids_family_audit_list($family) {
 }
 
 function surfside_kids_safety_kind($action) {
-    if ($action==='add_pickup_person') return 'person';
+    if (in_array($action,array('add_pickup_person','add_authorized_person','add_restricted_person'),true)) return 'person';
     if ($action==='sms_consent') return 'sms';
     if (in_array($action,array('restrict_pickup','request_restriction_removal','approve_restriction_removal','decline_restriction_removal'),true)) return 'restriction';
     return $action;
@@ -164,7 +164,7 @@ function surfside_kids_safety_transition($profile,$action,$child,$subject,$raw) 
     $kind=surfside_kids_safety_kind($action);
     $current=surfside_kids_safety_event($profile,$kind,$child,$subject);
     $state=$current['state'] ?? '';
-    if ($action==='add_pickup_person') {
+    if ($kind==='person') {
         if ($current!==null || count($profile['safety']['events']['person'][$child] ?? array())>=50) return null;
         $details=surfside_kids_safety_person_fields($raw);
         if ($details===null) return null;
@@ -173,6 +173,10 @@ function surfside_kids_safety_transition($profile,$action,$child,$subject,$raw) 
         foreach ($profile['guardians'] as $g) $names[]=$g['first_name'].' '.$g['last_name'];
         foreach ($profile['safety']['events']['person'][$child] ?? array() as $p) $names[]=$p['details']['name'];
         foreach ($names as $name) if (strcasecmp(trim($name),trim($details['name']))===0) return null;
+        if ($action==='add_restricted_person') {
+            $note=surfside_kids_care_text($raw['note'] ?? null,1500);
+            if ($note===null || $note==='') return null;
+        }
         return array('registered',$details);
     }
     if (in_array($kind,array('external_pickup','guardian_checkin','guardian_manage'),true)) {
@@ -238,6 +242,12 @@ function surfside_kids_safety_manage($action,$family,$subject,$child,$revision,$
         list($state,$details)=$transition;
         if ($action==='restrict_pickup' && !surfside_kids_safety_revoke_grants($profile,$family,$child,$subject,$external,$marker)) return 'family_failed';
         if (!surfside_kids_safety_append($family,$child,$subject,$kind,$current,$state,$details,$marker)) return 'family_failed';
+        // Register and explicitly grant/restrict the new identity atomically.
+        if ($action==='add_authorized_person' &&
+            !surfside_kids_safety_append($family,$child,$subject,'external_pickup',null,'granted',array(),$marker)) return 'family_failed';
+        if ($action==='add_restricted_person' &&
+            !surfside_kids_safety_append($family,$child,$subject,'restriction',null,'active',
+                array('note'=>surfside_kids_care_text($raw['note'],1500)),$marker)) return 'family_failed';
         $audit=surfside_kids_family_audit_append($family,$action,$subject,$child,$marker);
         if ($audit===null || $wpdb->query('COMMIT')===false) return 'family_failed';
         $transaction=false;
