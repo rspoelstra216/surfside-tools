@@ -122,6 +122,17 @@ function surfside_kids_safety_person_fields($raw) {
     return array('name'=>$name,'phone'=>$phone,'relationship'=>$relationship);
 }
 
+/** Prevent obvious duplicate-person entry; actual identity matching is not inferred. */
+function surfside_kids_safety_guardian_name_available($profile,$subject,$fields) {
+    $name=trim($fields['first_name'].' '.$fields['last_name']);
+    foreach ($profile['guardians'] as $g) {
+        if ($g['id']!==$subject && strcasecmp(trim($g['first_name'].' '.$g['last_name']),$name)===0) return false;
+    }
+    foreach ($profile['safety']['events']['person'] ?? array() as $people)
+        foreach ($people as $p) if (strcasecmp(trim($p['details']['name']),$name)===0) return false;
+    return true;
+}
+
 /** Revoke consent when the phone changes, even if it is later changed back. */
 function surfside_kids_sms_phone_change($profile,$family,$subject,$new_phone,$marker) {
     $adult=surfside_kids_family_edit_row($profile,'guardians',$subject);
@@ -154,7 +165,7 @@ function surfside_kids_safety_transition($profile,$action,$child,$subject,$raw) 
     $current=surfside_kids_safety_event($profile,$kind,$child,$subject);
     $state=$current['state'] ?? '';
     if ($action==='add_pickup_person') {
-        if ($current!==null) return null;
+        if ($current!==null || count($profile['safety']['events']['person'][$child] ?? array())>=50) return null;
         $details=surfside_kids_safety_person_fields($raw);
         if ($details===null) return null;
         // Avoid obvious duplicate identities; do not infer identity by name.
