@@ -156,12 +156,13 @@ function surfside_kids_create_test_family($id,$raw) {
             if ($relationship !== '' && !surfside_kids_family_insert($tables['child_guardians'],array(
                 'child_id'=>$cid,'guardian_id'=>$gid,'relationship'=>$relationship)+$times,$marker)) return 'family_failed';
         }
-        if ($wpdb->query('COMMIT') === false) return 'family_failed';
+        $audit=surfside_kids_family_audit_append($id,'create_test_family','','',$marker);
+        if ($audit===null || $wpdb->query('COMMIT') === false) return 'family_failed';
         $transaction = false;
         // A reconnect during COMMIT may return success without committing the
         // old session. Read back the durable family before reporting success.
         $existing = surfside_kids_family_existing($id);
-        return !$wpdb->last_error && surfside_kids_family_replay($existing,$actor) ? 'family_created' : 'family_failed';
+        return !$wpdb->last_error && surfside_kids_family_replay($existing,$actor) && surfside_kids_family_audit_confirm($id,$audit) ? 'family_created' : 'family_failed';
     } finally {
         if ($transaction) $wpdb->query('ROLLBACK');
         $wpdb->query('SET @surfside_kids_registration = NULL');
@@ -207,5 +208,7 @@ function surfside_kids_test_family_profile($id) {
     if ($care === null) return null;
     $pickup=surfside_kids_test_family_pickup($id);
     if ($pickup === null) return null;
-    return array('family'=>$family,'guardians'=>$guardians,'children'=>$children,'relationships'=>$relationships,'care'=>$care,'pickup'=>$pickup);
+    $safety=surfside_kids_safety_read($id,$care);
+    if ($safety === null) return null;
+    return array('family'=>$family,'guardians'=>$guardians,'children'=>$children,'relationships'=>$relationships,'care'=>$care,'pickup'=>$pickup,'safety'=>$safety);
 }
