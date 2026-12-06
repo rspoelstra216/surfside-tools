@@ -194,7 +194,7 @@ function surfside_kids_equipment_panel($notice = '') {
     <section class="surfside-staff-panel" id="surfside-kids-equipment">
         <h2>Stations &amp; Printers</h2>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
-        <p class="surfside-staff-muted">Configuration only. Live connection and printer observations are shown in Printer health; dispatch is not available yet. Enabled does not mean online or ready. Choose logical printer identifiers here now; the Mac will map them to physical printer IP addresses and profiles when we connect it. No macOS printer installation is required.</p>
+        <p class="surfside-staff-muted">Configuration only. Live connection and printer observations are shown in Printer health; physical testing requires separate authorization. Enabled does not mean online or ready. Choose logical printer identifiers here now; the Mac will map them to physical printer IP addresses and profiles when we connect it. No macOS printer installation is required.</p>
         <?php if ($printers === null || $stations === null) : ?>
             <p role="alert">Equipment configuration could not be loaded. No changes are available.</p>
         <?php else : ?>

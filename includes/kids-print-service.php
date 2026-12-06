@@ -109,7 +109,7 @@ function surfside_kids_register_print_service_routes() {
 add_action('rest_api_init','surfside_kids_register_print_service_routes');
 
 function surfside_kids_print_service_no_cache($response,$server,$request) {
-    if (in_array($request->get_route(), array(SURFSIDE_KIDS_PRINT_ROUTE, SURFSIDE_KIDS_PRINT_HEALTH_ROUTE, SURFSIDE_KIDS_PRINT_CLAIM_ROUTE, SURFSIDE_KIDS_PRINT_RESULT_ROUTE), true)) {
+    if (in_array($request->get_route(), array(SURFSIDE_KIDS_PRINT_ROUTE, SURFSIDE_KIDS_PRINT_HEALTH_ROUTE, SURFSIDE_KIDS_PRINT_CLAIM_ROUTE, SURFSIDE_KIDS_PRINT_RESULT_ROUTE, SURFSIDE_KIDS_LIVE_CLAIM_ROUTE, SURFSIDE_KIDS_LIVE_START_ROUTE, SURFSIDE_KIDS_LIVE_RESULT_ROUTE), true)) {
         $response->header('Cache-Control','private, no-store, max-age=0');
         $response->header('Pragma','no-cache');
     }
@@ -171,7 +171,7 @@ function surfside_kids_print_service_panel($notice = '') {
     <section class="surfside-staff-panel" id="surfside-kids-print-service">
         <h2>Mac print service</h2>
         <p><strong>Credential:</strong> <?php echo $record ? 'Configured' : 'Not configured'; ?></p>
-        <p>Pairing and credential management. Live connection and printer status are shown in Printer health above. Physical printing remains disabled.</p>
+        <p>Pairing and credential management. Live connection and printer status are shown in Printer health above. Physical test authorization is separate; this connection does not grant it.</p>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
         <?php if ($record) : ?>
             <p>Authorized printer IDs: <?php echo esc_html(implode(', ',$record['printers'])); ?></p>
