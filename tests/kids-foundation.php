@@ -57,9 +57,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 7;
 expect(surfside_kids_operational(), false, 'schema v7 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 8;
 expect(surfside_kids_operational(), false, 'schema v8 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 10;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 9;
+expect(surfside_kids_operational(), false, 'schema v9 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 11;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 10;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -846,10 +848,10 @@ echo "Simplified printing display checks passed.\n";
 
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
-expect(count($family_tables),8,'family, care and pickup history tables');
-expect(count(surfside_kids_table_names()),12,'retain all four prior configuration tables');
+expect(count($family_tables),10,'family, care, pickup and safety audit tables');
+expect(count(surfside_kids_table_names()),14,'retain all four prior configuration tables');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
-expect(substr_count($family_sql,'ENGINE=InnoDB'),8,'transactional family storage');
+expect(substr_count($family_sql,'ENGINE=InnoDB'),10,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,guardian_id)'),true,'guardians may belong to multiple households');
 expect(str_contains($family_sql,'PRIMARY KEY  (child_id,guardian_id)'),true,'child-specific relationship uniqueness');
@@ -898,7 +900,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v9 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v10 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -951,6 +953,11 @@ class KidsFamilyRegistrationFixture {
     public function prepare($sql,...$args) { return array($sql,$args); }
     public function get_row($query,$mode) {
         $this->reads++;
+        if (str_contains($query[0],'fixture_surfside_kids_family_audit')) {
+            foreach ($this->rows['fixture_surfside_kids_family_audit'] ?? array() as $row)
+                if ($row['family_id']===$query[1][0] && $row['id']===$query[1][1]) return array('id'=>$row['id']);
+            return null;
+        }
         if (str_contains($query[0],'fixture_surfside_kids_families')) {
             foreach ($this->rows['fixture_surfside_kids_families'] ?? array() as $row) {
                 if ($row['id'] === $query[1][0] && (!str_contains($query[0],'AND is_test=1') || $row['is_test']===1)) return $row;
@@ -1088,6 +1095,24 @@ class KidsFamilyManagementFixture extends KidsFamilyRegistrationFixture {
         $children=array_column(array_filter($this->rows['fixture_surfside_kids_family_children'] ?? array(),static function($r)use($family){return $r['family_id']===$family;}),'child_id');
         if (str_starts_with($sql,'SELECT g.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_guardians'] ?? array(),static function($r)use($guardians){return in_array($r['id'],$guardians,true);}));
         if (str_starts_with($sql,'SELECT c.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_children'] ?? array(),static function($r)use($children){return in_array($r['id'],$children,true);}));
+        if (str_starts_with($sql,'SELECT g.guardian_id FROM')) {
+            $eligible=array();
+            foreach ($guardians as $gid) {
+                $members=array_filter($this->rows['fixture_surfside_kids_family_guardians'],static function($r)use($gid){return $r['guardian_id']===$gid;});
+                if (count($members)===1) $eligible[]=array('guardian_id'=>$gid);
+            }
+            return $eligible;
+        }
+        if (str_starts_with($sql,'SELECT e.family_id,e.child_id,e.subject_id')) {
+            $latest=array();
+            foreach ($this->rows['fixture_surfside_kids_safety_events'] ?? array() as $e) {
+                if ($e['family_id']!==$family) continue;
+                $key=$e['kind'].':'.$e['child_id'].':'.$e['subject_id'];
+                if (!isset($latest[$key]) || $e['revision']>$latest[$key]['revision']) $latest[$key]=$e;
+            }
+            return array_values($latest);
+        }
+        if (str_starts_with($sql,'SELECT a.id,a.action,')) return array_values(array_filter($this->rows['fixture_surfside_kids_family_audit'] ?? array(),static function($r)use($family){return $r['family_id']===$family;}));
         if (str_starts_with($sql,'SELECT e.child_id,e.guardian_id,e.revision')) {
             $family_row=$this->get_row(array('SELECT id FROM fixture_surfside_kids_families WHERE id=%s AND is_test=1',array($family)),ARRAY_A);
             if (!$family_row) return array();
@@ -1299,3 +1324,92 @@ $care_html=ob_get_clean();
 expect(str_contains($care_html,'surfside-kids-care-summary'),false,'unreviewed summary hidden');
 expect(str_contains($care_html,'surfside-kids-care-heading'),true,'compact emergency contact heading');
 echo "Pickup authorization and care presentation checks passed.\n";
+
+
+// Bundled family safety and audit checks.
+expect(surfside_kids_family_primary_keys()['safety_events'],array(1=>'family_id',2=>'child_id',3=>'subject_id',4=>'kind',5=>'revision'),'safety event revision uniqueness');
+$profile=surfside_kids_test_family_profile($family);
+$cid=$kid['id'];
+$gid=$guardian_id;
+function kids_fixture_safety_action($action,$family,$subject,$child,$data) {
+    $p=surfside_kids_test_family_profile($family);
+    $r=surfside_kids_safety_event($p,surfside_kids_safety_kind($action),$child,$subject);
+    return surfside_kids_family_manage($action,$family,$subject,$child,surfside_kids_family_revision($r),$data);
+}
+$external_id=str_repeat('6',32);
+$external_data=array('name'=>'Morgan Patterson','phone'=>'321-555-0150','relationship'=>'Grandparent');
+$role='kids-volunteer';
+expect(surfside_kids_family_manage('add_pickup_person',$family,$external_id,$cid,$none,$external_data),'family_denied','volunteer cannot add external pickup person');
+expect(surfside_kids_family_audit_list($family),null,'volunteer cannot read activity');
+$role='kids-manager';
+expect(kids_fixture_safety_action('add_pickup_person',$family,$external_id,$cid,$external_data),'family_saved','add child-specific external person');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_safety_event($profile,'external_pickup',$cid,$external_id),null,'adding external person confers no permission');
+expect(kids_fixture_safety_action('add_pickup_person',$family,str_repeat('7',32),$cid,$external_data),'family_invalid','obvious duplicate identity rejected');
+expect(kids_fixture_safety_action('guardian_manage',$family,$external_id,$cid,$grant),'family_failed','external person cannot receive management grant');
+expect(kids_fixture_safety_action('external_pickup',$family,$external_id,$cid,$grant),'family_saved','explicit external pickup grant');
+expect(kids_fixture_safety_action('guardian_checkin',$family,$gid,$cid,$grant),'family_saved','explicit guardian check-in grant');
+expect(kids_fixture_safety_action('guardian_manage',$family,$gid,$cid,$grant),'family_saved','explicit guardian management grant');
+$profile=surfside_kids_test_family_profile($family);
+$record=surfside_kids_pickup_record($profile,$gid,$cid);
+expect(surfside_kids_family_manage('edit_pickup',$family,$gid,$cid,surfside_kids_family_revision($record),$grant),'family_saved','restore explicit guardian pickup grant');
+$note=array('note'=>'Fictional restriction reason');
+$wpdb->fail_table='fixture_surfside_kids_family_audit';
+$before=$wpdb->rows;
+expect(kids_fixture_safety_action('restrict_pickup',$family,$gid,$cid,$note),'family_failed','audit failure prevents restriction transaction');
+expect($wpdb->rows,$before,'restriction and revoked permissions rolled back together');
+$wpdb->fail_table='';
+expect(kids_fixture_safety_action('restrict_pickup',$family,$gid,$cid,$note),'family_saved','restriction saved');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_safety_restricted($profile,$cid,$gid),true,'restriction active');
+expect(surfside_kids_pickup_label(surfside_kids_pickup_record($profile,$gid,$cid)),'Not authorized','existing pickup grant revoked');
+expect(surfside_kids_safety_event($profile,'guardian_checkin',$cid,$gid)['state'],'revoked','check-in grant revoked');
+expect(surfside_kids_safety_event($profile,'guardian_manage',$cid,$gid)['state'],'revoked','management grant revoked');
+$record=surfside_kids_pickup_record($profile,$gid,$cid);
+expect(surfside_kids_family_manage('edit_pickup',$family,$gid,$cid,surfside_kids_family_revision($record),$grant),'family_invalid','restricted guardian cannot be reauthorized');
+expect(kids_fixture_safety_action('approve_restriction_removal',$family,$gid,$cid,$note),'family_invalid','cannot approve without request');
+expect(kids_fixture_safety_action('request_restriction_removal',$family,$gid,$cid,$note),'family_saved','removal request recorded');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_safety_restricted($profile,$cid,$gid),true,'pending removal remains restricted');
+$pending=surfside_kids_safety_event($profile,'restriction',$cid,$gid);
+$role='kids-volunteer';
+expect(surfside_kids_family_manage('approve_restriction_removal',$family,$gid,$cid,surfside_kids_family_revision($pending),$note),'family_denied','volunteer cannot approve');
+$role='kids-manager';
+expect(kids_fixture_safety_action('decline_restriction_removal',$family,$gid,$cid,$note),'family_saved','decline removal');
+expect(kids_fixture_safety_action('request_restriction_removal',$family,$gid,$cid,$note),'family_saved','new removal request');
+expect(kids_fixture_safety_action('approve_restriction_removal',$family,$gid,$cid,$note),'family_saved','approve requested removal');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_safety_restricted($profile,$cid,$gid),false,'approved removal ends restriction');
+expect(surfside_kids_pickup_label(surfside_kids_pickup_record($profile,$gid,$cid)),'Not authorized','removal does not restore pickup');
+expect(kids_fixture_safety_action('restrict_pickup',$family,$external_id,$cid,$note),'family_saved','external person restricted');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_safety_event($profile,'external_pickup',$cid,$external_id)['state'],'revoked','external grant revoked on restriction');
+expect(kids_fixture_safety_action('external_pickup',$family,$external_id,$cid,$grant),'family_invalid','restricted external person cannot regain grant');
+$adult=surfside_kids_family_edit_row($profile,'guardians',$gid);
+$consent=array('state'=>'granted','phone'=>$adult['phone'],'version'=>surfside_kids_sms_version(),'attest'=>'1');
+expect(kids_fixture_safety_action('sms_consent',$family,$gid,'',array_replace($consent,array('attest'=>'0'))),'family_invalid','explicit SMS consent required');
+expect(kids_fixture_safety_action('sms_consent',$family,$gid,'',array_replace($consent,array('phone'=>'321-555-0100'))),'family_invalid','SMS consent tied to current phone');
+expect(kids_fixture_safety_action('sms_consent',$family,$gid,'',$consent),'family_saved','record test consent');
+$profile=surfside_kids_test_family_profile($family);
+$adult=surfside_kids_family_edit_row($profile,'guardians',$gid);
+$phone_before=$adult['phone'];
+$guardian_data['phone']='321-555-0166';
+expect(surfside_kids_family_manage('edit_guardian',$family,$gid,'',surfside_kids_family_revision($adult),$guardian_data),'family_saved','change consented guardian phone');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_safety_event($profile,'sms','',$gid)['state'],'revoked','changed phone revokes consent');
+$adult=surfside_kids_family_edit_row($profile,'guardians',$gid);
+$guardian_data['phone']=$phone_before;
+expect(surfside_kids_family_manage('edit_guardian',$family,$gid,'',surfside_kids_family_revision($adult),$guardian_data),'family_saved','change phone back');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_safety_event($profile,'sms','',$gid)['state'],'revoked','old phone does not revive consent');
+$activity=surfside_kids_family_audit_list($family);
+expect(in_array('create_test_family',array_column($activity,'action'),true),true,'new registrations audited');
+expect(in_array('approve_restriction_removal',array_column($activity,'action'),true),true,'approval audited');
+expect(in_array('edit_guardian',array_column($activity,'action'),true),true,'profile edits audited');
+ob_start();
+surfside_kids_child_safety_panel($profile,$kid);
+surfside_kids_guardian_sms_panel($profile,surfside_kids_family_edit_row($profile,'guardians',$gid));
+$html=ob_get_clean();
+expect(str_contains($html,'Pickup restriction active'),true,'restriction warning shown');
+expect(str_contains($html,'Text message consent'),true,'consent displayed');
+echo "Family safety bundle checks passed.\n";

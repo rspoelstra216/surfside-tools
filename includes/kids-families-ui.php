@@ -126,6 +126,7 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                     <?php if ($g['phone'] !== '') : ?><p><?php echo esc_html($g['phone']); ?></p><?php endif; ?>
                     <?php if ($g['email'] !== '') : ?><p><?php echo esc_html($g['email']); ?></p><?php endif; ?>
                     <details class="surfside-kids-profile-edit"><summary>Edit guardian</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'guardian',$g,$groups); ?></details>
+                    <?php surfside_kids_guardian_sms_panel($profile,$g); ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -146,11 +147,12 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                     <?php surfside_kids_child_care_panel($profile,$c); ?>
                     <?php surfside_kids_profile_relationship_forms($profile,$c); ?>
                     <?php surfside_kids_child_pickup_panel($profile,$c); ?>
+                    <?php surfside_kids_child_safety_panel($profile,$c); ?>
                 </div>
             <?php endforeach; ?>
         </div>
         <details class="surfside-kids-profile-edit"><summary>Add child</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'child',null,$groups); ?></details>
-        <p class="surfside-kids-meta">Relationships do not establish check-in or pickup permissions.</p>
+        <?php surfside_kids_family_audit_panel($profile); ?>
     </section>
     <?php
 }
