@@ -25,10 +25,13 @@ function surfside_kids_family_schema_sql() {
         "CREATE TABLE {$t['families']} (
             id char(32) NOT NULL,
             name varchar(120) NOT NULL,
+            is_test tinyint(1) unsigned NOT NULL DEFAULT 0,
+            created_by_user_id bigint(20) unsigned DEFAULT NULL,
             created_at datetime NOT NULL,
             updated_at datetime NOT NULL,
             PRIMARY KEY  (id),
-            KEY name (name)
+            KEY name (name),
+            KEY is_test (is_test)
         ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$t['guardians']} (
             id char(32) NOT NULL,
@@ -84,7 +87,7 @@ function surfside_kids_family_schema_sql() {
 /** Explicit schema expectations used by the existing upgrade verifier. */
 function surfside_kids_family_schema_columns() {
     return array(
-        'families'=>array('id','name','created_at','updated_at'),
+        'families'=>array('id','name','is_test','created_by_user_id','created_at','updated_at'),
         'guardians'=>array('id','first_name','last_name','phone','email','created_at','updated_at'),
         'children'=>array('id','first_name','last_name','preferred_name','birth_date','grade','preferred_group_id','created_at','updated_at'),
         'family_guardians'=>array('family_id','guardian_id','created_at'),

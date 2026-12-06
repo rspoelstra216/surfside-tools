@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 6;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 7;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -188,6 +188,11 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if ($action === 'create_test_family') {
+        $result = surfside_kids_handle_family_create();
+        wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('families')),303);
+        exit;
+    }
     if (in_array($action, array('configure_print_service','revoke_print_service'), true)) {
         $result = surfside_kids_handle_print_service_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
@@ -251,11 +256,12 @@ function surfside_kids_foundation_button($action, $label, $primary = false) {
 
 function surfside_kids_dashboard_url($view = 'printing') {
     $url = surfside_tools_staff_page_url('surfside-kids');
-    return $view === 'settings' ? add_query_arg('kids_view','settings',$url) : $url;
+    return in_array($view,array('settings','families'),true) ? add_query_arg('kids_view',$view,$url) : $url;
 }
 
 function surfside_kids_dashboard_view($requested) {
     if (!surfside_kids_operational()) return 'settings';
+    if ($requested === 'families' && surfside_kids_can_manage() && is_ssl()) return 'families';
     return $requested === 'settings' && (surfside_kids_can_manage() || surfside_kids_can_configure_module())
         ? 'settings' : 'printing';
 }
@@ -321,12 +327,14 @@ function surfside_kids_foundation_shortcode() {
         </section>
         <?php if ($operational && (surfside_kids_can_manage() || $configure)) : ?>
             <nav class="surfside-kids-nav" aria-label="Surfside Kids">
-                <?php foreach (array('printing'=>'Printing','settings'=>'Settings') as $key=>$label) : ?>
+                <?php $views = array('printing'=>'Printing','settings'=>'Settings'); if (surfside_kids_can_manage() && is_ssl()) $views = array('families'=>'Families') + $views; foreach ($views as $key=>$label) : ?>
                     <a href="<?php echo esc_url(surfside_kids_dashboard_url($key)); ?>" <?php if ($view === $key) echo 'aria-current="page"'; ?>><?php echo esc_html($label); ?></a>
                 <?php endforeach; ?>
             </nav>
         <?php endif; ?>
-        <?php if ($view === 'printing' && surfside_kids_can_manage()) : ?>
+        <?php if ($view === 'families' && surfside_kids_can_manage() && is_ssl()) : ?>
+            <?php surfside_kids_families_panel($result); ?>
+        <?php elseif ($view === 'printing' && surfside_kids_can_manage()) : ?>
             <?php surfside_kids_print_health_panel(); ?>
             <?php surfside_kids_print_queue_panel(strpos($result, 'print_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php elseif ($view === 'settings') : ?>
@@ -372,3 +380,5 @@ require_once __DIR__ . '/kids-print-claims.php';
 require_once __DIR__ . '/kids-live-print.php';
 require_once __DIR__ . '/kids-dashboard-ui.php';
 require_once __DIR__ . '/kids-family-schema.php';
+require_once __DIR__ . '/kids-family-registration.php';
+require_once __DIR__ . '/kids-families-ui.php';
