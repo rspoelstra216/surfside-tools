@@ -917,7 +917,7 @@ expect(surfside_kids_dashboard_view('families'),'families','authorized administr
 expect(str_contains($family_sql,'is_test tinyint(1) unsigned NOT NULL DEFAULT 0'),true,'explicit test marker');
 expect(str_contains($family_sql,'created_by_user_id bigint(20) unsigned DEFAULT NULL'),true,'creation actor field');
 $raw_family=array('name'=>'Example family','guardian'=>array('first_name'=>'Sample','last_name'=>'Guardian','phone'=>'555-0100','email'=>'sample@example.invalid'),
-    'children'=>array(array('first_name'=>'Sample','last_name'=>'Child','preferred_name'=>'','grade'=>'2','relationship'=>'Parent','birth_date'=>'2019-02-28','preferred_group_id'=>'1')));
+    'children'=>array(array('first_name'=>'Sample','last_name'=>'Child','preferred_name'=>'','grade'=>'2','relationship'=>'Father','birth_date'=>'2019-02-28','preferred_group_id'=>'1')));
 expect(surfside_kids_family_registration_fields($raw_family)['children'][0]['preferred_group_id'],1,'valid registration fields');
 $bad_family=$raw_family;
 $bad_family['children'][0]['birth_date']='2019-02-29';
@@ -1050,7 +1050,7 @@ foreach (surfside_kids_relationship_options() as $relationship) {
 $choice=$raw_family;
 $choice['children'][0]['relationship']='';
 expect(surfside_kids_family_registration_fields($choice)['children'][0]['relationship'],'','optional relationship remains optional');
-foreach (array('Pickup approved','<b>Father</b>','father',array('Father')) as $invalid) {
+foreach (array('Parent','Grandparent','Adoptive parent','Stepmother','Stepfather','Pickup approved','<b>Father</b>','father',array('Father')) as $invalid) {
     $choice=$raw_family;
     $choice['children'][0]['relationship']=$invalid;
     expect(surfside_kids_family_registration_fields($choice),null,'reject unsupported relationship value');
@@ -1151,3 +1151,15 @@ try {
     throw new LogicException('Invalid edit nonce accepted');
 } catch (RuntimeException $e) { expect($e->getMessage(),'403','edit requires bound nonce'); }
 echo "Family management checks passed.\n";
+
+expect(surfside_kids_relationship_options(),array('Mother','Father','Stepparent','Foster parent','Legal guardian','Grandmother','Grandfather','Sibling','Aunt','Uncle','Other relative','Family friend','Other'),'streamlined relationship choices');
+$legacy_profile=surfside_kids_test_family_profile($family);
+$legacy_guardian=$legacy_profile['guardians'][0]['id'];
+$legacy_child=$legacy_profile['children'][0];
+$legacy_profile['relationships']=array(array('guardian_id'=>$legacy_guardian,'child_id'=>$legacy_child['id'],'relationship'=>'Parent'));
+ob_start();
+surfside_kids_profile_relationship_forms($legacy_profile,$legacy_child);
+$legacy_html=ob_get_clean();
+expect(str_contains($legacy_html,'Parent (previous value)'),true,'legacy relationship preserved for review');
+expect(str_contains($legacy_html,'<option value="Parent">'),false,'legacy relationship not selectable for new saves');
+echo "Streamlined relationship checks passed.\n";

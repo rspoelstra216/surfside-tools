@@ -183,6 +183,7 @@ Personal and church-owned device use can be supported subject to access policy. 
 
 - Reuse existing Surfside push notifications as primary parent communication.
 - SMS via Twilio for parents without available push and appropriate fallback/escalation, with consent and applicable messaging requirements.
+- Collect optional, explicit consent for children's ministry operational text messages in guardian registration/profile flows (app, mobile web and staff-assisted registration). Do not preselect consent or make routine messaging consent a condition of registration. Record consent per guardian and phone number, including timestamp, source and disclosure version; support withdrawal and opt-out handling, and require a fresh decision when the number changes. Do not treat phone verification as consent to ongoing messages. Keep marketing consent separate. Validate final disclosures and provider requirements before enabling SMS; use approved alternative contact methods when consent is absent or withdrawn.
 - Use phone verification for account-free registration and returning families, with anti-abuse limits and secure account-linking procedures.
 - Volunteer Contact Parent workflow includes configurable templates, custom messages and urgent requests. Prefer contacting the guardian responsible for the current check-in, subject to authorization and safety restrictions.
 - Optional parent acknowledgment and checkout notifications; staff alerts for printer failure and unreconciled attendance.
