@@ -190,6 +190,10 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if (in_array($action,array('parent_account_issue','parent_account_cancel','parent_account_revoke'),true)) {
+        surfside_kids_handle_invite_action(substr($action,15));
+        exit;
+    }
     if ($action === 'manage_test_family') {
         $result = surfside_kids_handle_family_manage();
         $url = add_query_arg('family_id',$result['family_id'],surfside_kids_dashboard_url('families'));
