@@ -197,7 +197,7 @@ add_action('rest_api_init',function(){
         },'callback'=>'surfside_kids_parent_route'));
 });
 add_filter('rest_post_dispatch',function($response,$server,$request){
-    if ($request->get_route()==='/surfside/v1/kids-family') {
+    if (in_array($request->get_route(),array('/surfside/v1/kids-family','/surfside/v1/kids-family/safety'),true)) {
         $response->header('Cache-Control','private, no-store, max-age=0');
         $response->header('Pragma','no-cache');
         $response->header('Vary','Authorization',false);
