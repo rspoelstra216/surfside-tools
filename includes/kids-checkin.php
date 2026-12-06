@@ -183,7 +183,7 @@ function surfside_kids_handle_foundation_action() {
     if (in_array($action, array('configure_print_service','revoke_print_service'), true)) {
         $result = surfside_kids_handle_print_service_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
-            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-service', 303);
+            surfside_kids_dashboard_url('settings')) . '#surfside-kids-print-service', 303);
         exit;
     }
     if (in_array($action, array('queue_test_print','queue_protocol_test','queue_live_test','cancel_live_test','cancel_test_print'), true)) {
@@ -195,13 +195,13 @@ function surfside_kids_handle_foundation_action() {
     if (in_array($action, array('save_station','save_printer','seed_stations'), true)) {
         $result = surfside_kids_handle_equipment_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
-            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-equipment', 303);
+            surfside_kids_dashboard_url('settings')) . '#surfside-kids-equipment', 303);
         exit;
     }
     if (in_array($action, array('seed_groups','save_group'), true)) {
         $result = surfside_kids_handle_group_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
-            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-groups', 303);
+            surfside_kids_dashboard_url('settings')) . '#surfside-kids-groups', 303);
         exit;
     }
     if (!surfside_kids_can_configure_module()) {
@@ -226,7 +226,7 @@ function surfside_kids_handle_foundation_action() {
         wp_die('Invalid action.', '', array('response'=>400));
     }
     wp_safe_redirect(add_query_arg('kids_result', $result,
-        surfside_tools_staff_page_url('surfside-kids')), 303);
+        surfside_kids_dashboard_url('settings')), 303);
     exit;
 }
 add_action('template_redirect', 'surfside_kids_handle_foundation_action', 20);
@@ -239,6 +239,17 @@ function surfside_kids_foundation_button($action, $label, $primary = false) {
         <button type="submit" class="<?php echo $primary ? 'surfside-staff-button' : 'surfside-staff-button-secondary'; ?>"><?php echo esc_html($label); ?></button>
     </form>
     <?php
+}
+
+function surfside_kids_dashboard_url($view = 'printing') {
+    $url = surfside_tools_staff_page_url('surfside-kids');
+    return $view === 'settings' ? add_query_arg('kids_view','settings',$url) : $url;
+}
+
+function surfside_kids_dashboard_view($requested) {
+    if (!surfside_kids_operational()) return 'settings';
+    return $requested === 'settings' && (surfside_kids_can_manage() || surfside_kids_can_configure_module())
+        ? 'settings' : 'printing';
 }
 
 function surfside_kids_foundation_shortcode() {
@@ -257,6 +268,8 @@ function surfside_kids_foundation_shortcode() {
     $configure = surfside_kids_can_configure_module();
     $result = isset($_GET['kids_result']) && is_string($_GET['kids_result'])
         ? sanitize_key(wp_unslash($_GET['kids_result'])) : '';
+    $requested = isset($_GET['kids_view']) && is_string($_GET['kids_view']) ? wp_unslash($_GET['kids_view']) : '';
+    $view = surfside_kids_dashboard_view($requested);
     $notices = array(
         'installed'=>'Database foundation is up to date. Existing configuration is retained.',
         'enabled'=>'Development module enabled. Live check-in is not implemented.',
@@ -276,11 +289,11 @@ function surfside_kids_foundation_shortcode() {
         'equipment_duplicate'=>'That identifier already exists or the printer is assigned to another station.',
         'equipment_limit'=>'The configuration limit has been reached.',
         'equipment_failed'=>'Configuration could not be saved or loaded. Review the database before retrying.',
-        'print_queued'=>'Development test job queued. This request is not eligible for physical printing.',
-        'print_live_queued'=>'Physical test queued: one synthetic label, awaiting a compatible live Mac worker.',
-        'print_protocol_queued'=>'Protocol test queued. The Mac may claim it and simulate a result; no paper will print.',
+        'print_queued'=>'Development test queued.',
+        'print_live_queued'=>'Test print queued.',
+        'print_protocol_queued'=>'Simulated test queued.',
         'print_duplicate'=>'This request already exists; no duplicate job was created.',
-        'print_cancelled'=>'Development test job cancelled.',
+        'print_cancelled'=>'Test cancelled.',
         'print_busy'=>'A pending job already exists for this printer. Resolve it before creating another.',
         'print_invalid'=>'Invalid job or unavailable test printer.',
         'print_failed'=>'The queue operation could not be confirmed. Review job history before retrying.',
@@ -291,41 +304,50 @@ function surfside_kids_foundation_shortcode() {
         'service_failed'=>'Credential operation could not be confirmed. Review connection settings.',
     );
     ob_start(); ?>
-    <div class="surfside-staff-shell">
+    <div class="surfside-staff-shell surfside-kids-workspace">
+        <?php surfside_kids_dashboard_styles(); ?>
         <section class="surfside-staff-hero">
             <p class="surfside-staff-eyebrow">Children’s Ministry</p>
             <h1>Surfside Kids</h1>
-            <p class="surfside-staff-muted">Children's ministry check-in and attendance management.</p>
+            <p class="surfside-staff-muted">Check-in and attendance management</p>
         </section>
-        <section class="surfside-staff-panel">
-            <h2>Development foundation</h2>
-            <p><strong>Module:</strong> <?php echo esc_html($operational ? 'Enabled for development' : ($enabled ? 'Unavailable — database setup required' : 'Disabled')); ?></p>
-            <p><strong>Database:</strong> <?php echo esc_html($ready ? 'Schema installed' : ($installed > SURFSIDE_KIDS_SCHEMA_VERSION ? 'Newer schema — update plugin' : ($installed > 0 ? 'Upgrade required' : 'Setup required'))); ?></p>
-            <p>Live check-in, family registration, attendance and pickup are not available yet. Printing is limited to explicitly authorized synthetic tests. Continue using KidCheck.</p>
-            <?php if ($configure && isset($notices[$result]) && strpos($result, 'groups_') !== 0 && strpos($result, 'equipment_') !== 0 && strpos($result, 'print_') !== 0 && strpos($result, 'service_') !== 0) : ?>
-                <p role="status"><?php echo esc_html($notices[$result]); ?></p>
-            <?php endif; ?>
-            <?php if ($configure) : ?>
-                <?php if (!$ready && $installed < SURFSIDE_KIDS_SCHEMA_VERSION) surfside_kids_foundation_button('install', $installed > 0 ? 'Upgrade database foundation' : 'Install database foundation', true); ?>
-                <?php if ($ready && !$enabled) surfside_kids_foundation_button('enable', 'Enable development module', true); ?>
-                <?php if ($enabled) surfside_kids_foundation_button('disable', 'Disable module'); ?>
-            <?php endif; ?>
-        </section>
-        <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
-        <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(strpos($result, 'equipment_') === 0 ? ($notices[$result] ?? '') : ''); ?>
-        <?php if (surfside_kids_can_manage()) surfside_kids_print_queue_panel(strpos($result, 'print_') === 0 ? ($notices[$result] ?? '') : ''); ?>
-        <?php if (surfside_kids_can_manage()) surfside_kids_print_health_panel(); ?>
-        <?php if ($configure) surfside_kids_print_service_panel(strpos($result, 'service_') === 0 ? ($notices[$result] ?? '') : ''); ?>
-        <?php if ($operational) : ?>
+        <?php if ($operational && (surfside_kids_can_manage() || $configure)) : ?>
+            <nav class="surfside-kids-nav" aria-label="Surfside Kids">
+                <?php foreach (array('printing'=>'Printing','settings'=>'Settings') as $key=>$label) : ?>
+                    <a href="<?php echo esc_url(surfside_kids_dashboard_url($key)); ?>" <?php if ($view === $key) echo 'aria-current="page"'; ?>><?php echo esc_html($label); ?></a>
+                <?php endforeach; ?>
+            </nav>
+        <?php endif; ?>
+        <?php if ($view === 'printing' && surfside_kids_can_manage()) : ?>
+            <?php surfside_kids_print_health_panel(); ?>
+            <?php surfside_kids_print_queue_panel(strpos($result, 'print_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+        <?php elseif ($view === 'settings') : ?>
+            <section class="surfside-staff-panel" id="surfside-kids-setup">
+                <h2>Module settings</h2>
+                <div class="surfside-kids-setting-summary">
+                    <span>Module <strong><?php echo esc_html($operational ? 'Enabled' : ($enabled ? 'Setup required' : 'Disabled')); ?></strong></span>
+                    <span>Database <strong><?php echo esc_html($ready ? 'Up to date' : ($installed > SURFSIDE_KIDS_SCHEMA_VERSION ? 'Plugin update required' : ($installed > 0 ? 'Upgrade required' : 'Setup required'))); ?></strong></span>
+                </div>
+                <?php if (!$operational) : ?><p>Complete module setup before using Surfside Kids.</p><?php endif; ?>
+                <?php if ($configure && isset($notices[$result]) && !preg_match('/^(groups|equipment|print|service)_/',$result)) : ?>
+                    <p role="status"><?php echo esc_html($notices[$result]); ?></p>
+                <?php endif; ?>
+                <?php if ($configure) : ?>
+                    <div class="surfside-kids-actions">
+                        <?php if (!$ready && $installed < SURFSIDE_KIDS_SCHEMA_VERSION) surfside_kids_foundation_button('install', $installed > 0 ? 'Upgrade database foundation' : 'Install database foundation', true); ?>
+                        <?php if ($ready && !$enabled) surfside_kids_foundation_button('enable', 'Enable development module', true); ?>
+                        <?php if ($enabled) surfside_kids_foundation_button('disable', 'Disable module'); ?>
+                    </div>
+                <?php endif; ?>
+                <p class="surfside-staff-muted">Development environment. Continue using KidCheck for attendance.</p>
+            </section>
+            <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+            <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(strpos($result, 'equipment_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+            <?php if ($configure) surfside_kids_print_service_panel(strpos($result, 'service_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+        <?php else : ?>
             <section class="surfside-staff-panel">
-                <h2>Coming next</h2>
-                <?php if (surfside_kids_can_manage()) : ?>
-                    <p>Mac printer health reporting, print service job claims, result reporting, family management and safety settings.</p>
-                <?php endif; ?>
-                <?php if (surfside_kids_can_operate()) : ?>
-                    <p>Service rosters, arrival, pickup verification and operational print status.</p>
-                <?php endif; ?>
-                <p class="surfside-staff-muted">These workflows are not yet implemented.</p>
+                <h2>Check-in</h2>
+                <p>Check-in and roster tools are not available yet. Continue using KidCheck for attendance.</p>
             </section>
         <?php endif; ?>
     </div>
@@ -340,3 +362,4 @@ require_once __DIR__ . '/kids-print-service.php';
 require_once __DIR__ . '/kids-printer-health.php';
 require_once __DIR__ . '/kids-print-claims.php';
 require_once __DIR__ . '/kids-live-print.php';
+require_once __DIR__ . '/kids-dashboard-ui.php';
