@@ -1518,3 +1518,13 @@ expect(str_contains($previous_markup,'Update needed'),true,'prior disclosure req
 expect(str_contains($previous_markup,'Withdraw consent'),true,'prior consent remains withdrawable');
 expect(str_contains($previous_markup,'I agree to receive text messages.'),true,'fresh acceptance required');
 echo "Children's ministry consent wording checks passed.\n";
+
+
+// Make allergies and behavioral/special care easy to locate.
+expect(str_contains($compact_html,'<summary>Allergies &amp; special care</summary>'),true,'allergy-specific section heading');
+ob_start();
+surfside_kids_child_care_panel($profile,$kid);
+$special_care_markup=ob_get_clean();
+expect(str_contains($special_care_markup,'Edit allergies &amp; special care'),true,'matching edit label');
+expect(str_contains($special_care_markup,'Behavioral needs &amp; special care instructions'),true,'behavioral and special care field identified');
+echo "Allergy and special care wording checks passed.\n";
