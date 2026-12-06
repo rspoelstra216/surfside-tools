@@ -40,7 +40,19 @@ function surfside_kids_dashboard_styles() {
     .surfside-kids-health-top{padding-bottom:12px;border-bottom:1px solid #dce5ed}
     .surfside-kids-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:14px 0}
     .surfside-kids-health-card{border:1px solid #dce5ed;border-radius:8px;padding:12px;min-width:0}
-    .surfside-kids-health-card strong{display:block;margin-bottom:8px;overflow-wrap:anywhere}
+    .surfside-kids-health-card strong{overflow-wrap:anywhere}
+    .surfside-kids-health-card[data-tone=bad]{border-color:#e6b7b7}
+    .surfside-kids-printer-heading,.surfside-kids-server-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+    .surfside-kids-printer-heading{justify-content:space-between}
+    .surfside-kids-workspace .surfside-kids-printer-message{font-size:.95rem;line-height:1.45;margin:10px 0 8px}
+    .surfside-kids-health-card[data-tone=bad] .surfside-kids-printer-message{color:#9a2525;font-weight:600}
+    .surfside-kids-server-details{font-size:.82rem;color:#52647a}
+    .surfside-kids-queue-disclosure>summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;list-style:none}
+    .surfside-kids-queue-disclosure>summary::-webkit-details-marker{display:none}
+    .surfside-kids-queue-disclosure>summary::before{content:"";display:inline-block;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-right:4px;flex:none}
+    .surfside-kids-queue-disclosure[open]>summary::before{transform:rotate(45deg)}
+    .surfside-kids-queue-heading{font-size:1.3rem;line-height:1.35;font-weight:700;flex:1}
+    .surfside-kids-queue-disclosure[open]>summary{margin-bottom:16px}
     .surfside-kids-workspace .surfside-kids-meta{color:#52647a;font-size:.83rem;line-height:1.45}
     .surfside-kids-health-card details,.surfside-kids-job details{margin-top:8px;font-size:.82rem;color:#52647a;overflow-wrap:anywhere}
     .surfside-kids-workspace summary{cursor:pointer}
@@ -48,8 +60,6 @@ function surfside_kids_dashboard_styles() {
     .surfside-kids-test-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 16px;margin:10px 0}
     .surfside-kids-test-form label{display:flex;flex-direction:column;gap:4px;font-size:.9rem}
     .surfside-kids-test-form select{min-height:40px;max-width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #aebbc9;border-radius:6px;background:white;color:#071b3a}
-    .surfside-kids-test-form .surfside-kids-confirm{flex-direction:row;align-items:center;min-height:40px;gap:8px}
-    .surfside-kids-confirm input{width:18px;height:18px;accent-color:#0b4f9c}
     .surfside-kids-simulated{border-top:1px solid #dce5ed;padding-top:10px;margin-top:12px}
     .surfside-kids-job{padding:11px 0;border-top:1px solid #dce5ed}
     .surfside-kids-job-main>div{min-width:0}
