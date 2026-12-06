@@ -175,7 +175,7 @@ function surfside_kids_print_health_panel() {
             <?php endforeach; ?>
         </div>
         <p class="surfside-staff-muted" data-health-poll>Automatically refreshes every 10 seconds while this page is visible.</p>
-        <p class="surfside-staff-muted">Read-only observations. A ready snapshot does not authorize printing or confirm label output. Dispatch remains disabled.</p>
+        <p class="surfside-staff-muted">Read-only observations. A ready snapshot does not authorize printing or confirm label output. A separate live-test authorization is required to send a label.</p>
     </section>
     <script>
     (function () {
