@@ -105,7 +105,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_family_edit_') || str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -1064,3 +1064,90 @@ expect(str_contains($html,'<select name="family[children][__INDEX__][relationshi
 expect(str_contains($html,'<option value="Father">Father</option>'),true,'father choice available');
 expect(str_contains($html,'<option value="Other">Other</option>'),true,'other choice available');
 echo "Relationship dropdown checks passed.\n";
+
+
+class KidsFamilyManagementFixture extends KidsFamilyRegistrationFixture {
+    public function get_var($query) {
+        if (!str_contains($query[0],'FOR UPDATE') || $query[1][1]!==$this->marker || $this->snapshot===null) return null;
+        $row=$this->get_row(array('SELECT id FROM fixture_surfside_kids_families WHERE id=%s AND is_test=1',array($query[1][0])),ARRAY_A);
+        return $row['id'] ?? null;
+    }
+    public function get_col($query,$index=0) {
+        if (!preg_match('/SELECT family_id FROM (\w+) WHERE (\w+)=%s FOR UPDATE/',$query[0],$m)) throw new RuntimeException('Unexpected membership lock');
+        return array_values(array_map(static function($r){return $r['family_id'];},array_filter($this->rows[$m[1]] ?? array(),
+            static function($r) use ($m,$query){return $r[$m[2]]===$query[1][0];})));
+    }
+    public function get_results($query,$mode) {
+        if (is_string($query)) return parent::get_results($query,$mode);
+        $sql=$query[0]; $family=$query[1][0];
+        $guardians=array_column(array_filter($this->rows['fixture_surfside_kids_family_guardians'] ?? array(),static function($r)use($family){return $r['family_id']===$family;}),'guardian_id');
+        $children=array_column(array_filter($this->rows['fixture_surfside_kids_family_children'] ?? array(),static function($r)use($family){return $r['family_id']===$family;}),'child_id');
+        if (str_starts_with($sql,'SELECT g.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_guardians'] ?? array(),static function($r)use($guardians){return in_array($r['id'],$guardians,true);}));
+        if (str_starts_with($sql,'SELECT c.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_children'] ?? array(),static function($r)use($children){return in_array($r['id'],$children,true);}));
+        if (str_starts_with($sql,'SELECT r.child_id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_child_guardians'] ?? array(),static function($r)use($guardians,$children){return in_array($r['guardian_id'],$guardians,true)&&in_array($r['child_id'],$children,true);}));
+        throw new RuntimeException('Unexpected profile query');
+    }
+    public function query($query) {
+        if (!is_array($query) || !str_starts_with($query[0],'UPDATE ')) return parent::query($query);
+        if (!preg_match('/\AUPDATE (\w+) SET (.+) WHERE (.+) AND @surfside_kids_registration=%s\z/',$query[0],$m)) throw new RuntimeException('Unexpected update');
+        $args=$query[1]; $marker=array_pop($args);
+        if ($marker!==$this->marker || $this->snapshot===null) return 0;
+        if ($m[1]===$this->fail_table) return false;
+        $fields=array(); $where=array();
+        foreach (explode(',',$m[2]) as $part) { list($k,$v)=explode('=',$part); $fields[$k]=$v==='NULL'?null:array_shift($args); }
+        foreach (explode(' AND ',$m[3]) as $part) { list($k,$v)=explode('=',$part); $where[$k]=array_shift($args); }
+        foreach ($this->rows[$m[1]] as &$row) {
+            if (!surfside_kids_family_values_match($row,$where)) continue;
+            $row=array_merge($row,$fields); $this->writes++; return 1;
+        }
+        unset($row);
+        return 0;
+    }
+}
+$previous=$wpdb;
+$wpdb=new KidsFamilyManagementFixture();
+$wpdb->rows=$previous->rows;
+$role='kids-manager';
+$family=$req_id;
+$profile=surfside_kids_test_family_profile($family);
+$adult=$profile['guardians'][0];
+$kid=$profile['children'][0];
+$rev=surfside_kids_family_revision($profile['family']);
+$role='kids-volunteer';
+expect(surfside_kids_family_manage('rename_family',$family,'','',$rev,array('name'=>'No')),'family_denied','volunteer edit denied');
+$role='kids-manager';
+expect(surfside_kids_family_manage('rename_family',$family,'','',$rev,array('name'=>'Patterson')),'family_saved','rename family');
+expect(surfside_kids_family_manage('rename_family',$family,'','',$rev,array('name'=>'Old')),'family_stale','stale edit rejected');
+$guardian_id=str_repeat('2',32);
+$guardian_data=array('first_name'=>'Sarah','last_name'=>'Patterson','phone'=>'321-555-0143','email'=>'sarah@example.invalid');
+$none=surfside_kids_family_revision(null);
+$wpdb->fail_table='fixture_surfside_kids_family_guardians';
+$before=$wpdb->rows;
+expect(surfside_kids_family_manage('add_guardian',$family,$guardian_id,'',$none,$guardian_data),'family_failed','failed membership rolls back add');
+expect($wpdb->rows,$before,'no orphan guardian');
+$wpdb->fail_table='';
+expect(surfside_kids_family_manage('add_guardian',$family,$guardian_id,'',$none,$guardian_data),'family_person_added','second guardian added');
+expect(surfside_kids_family_manage('add_guardian',$family,$guardian_id,'',$none,$guardian_data),'family_duplicate','duplicate add rejected');
+expect(surfside_kids_family_manage('edit_relationship',$family,$guardian_id,$kid['id'],$none,array('relationship'=>'Mother')),'family_saved','explicit child-specific relationship');
+expect(surfside_kids_family_manage('edit_relationship',$family,$guardian_id,str_repeat('9',32),$none,array('relationship'=>'Mother')),'family_failed','nonmember child rejected');
+$profile=surfside_kids_test_family_profile($family);
+$sarah=surfside_kids_family_edit_row($profile,'guardians',$guardian_id);
+$guardian_data['phone']='321-555-0144';
+expect(surfside_kids_family_manage('edit_guardian',$family,$guardian_id,'',surfside_kids_family_revision($sarah),$guardian_data),'family_saved','edit guardian contact');
+$child_data=array('first_name'=>'Casey','last_name'=>'Patterson','preferred_name'=>'','birth_date'=>'2022-01-01','grade'=>'Preschool','preferred_group_id'=>'1');
+$new_child=str_repeat('3',32);
+expect(surfside_kids_family_manage('add_child',$family,$new_child,'',$none,$child_data),'family_person_added','new child added');
+$profile=surfside_kids_test_family_profile($family);
+$new_row=surfside_kids_family_edit_row($profile,'children',$new_child);
+$child_data['preferred_name']='CJ';
+expect(surfside_kids_family_manage('edit_child',$family,$new_child,'',surfside_kids_family_revision($new_row),$child_data),'family_saved','child preferred name updated');
+$profile=surfside_kids_test_family_profile($family);
+$new_row=surfside_kids_family_edit_row($profile,'children',$new_child);
+$wpdb->rows['fixture_surfside_kids_family_children'][]=array('family_id'=>str_repeat('8',32),'child_id'=>$new_child,'created_at'=>'2026-12-06 00:00:00');
+expect(surfside_kids_family_manage('edit_child',$family,$new_child,'',surfside_kids_family_revision($new_row),$child_data),'family_shared','shared child editing fails closed');
+$_POST=array('family_edit_action'=>'rename_family','family_id'=>$family,'person_id'=>'','child_id'=>'','family_revision'=>$rev,'surfside_kids_family_nonce'=>'invalid','profile'=>array('name'=>'No'));
+try {
+    surfside_kids_handle_family_manage();
+    throw new LogicException('Invalid edit nonce accepted');
+} catch (RuntimeException $e) { expect($e->getMessage(),'403','edit requires bound nonce'); }
+echo "Family management checks passed.\n";
