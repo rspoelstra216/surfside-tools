@@ -166,29 +166,55 @@ function surfside_kids_print_health_ajax() {
     $status['health_html'] = surfside_kids_print_health_html($status);
     $jobs = surfside_kids_recent_print_jobs();
     $status['queue_html'] = surfside_kids_print_history_html($jobs,array_column($status['printers'],'name','printer_id'));
+    $status['queue_summary'] = surfside_kids_print_queue_summary($jobs);
     wp_send_json_success($status);
 }
 add_action('wp_ajax_surfside_kids_print_health','surfside_kids_print_health_ajax');
 
+/** Translate internal observation states into concise operator-facing text. */
+function surfside_kids_printer_display($row) {
+    $status = $row['status'];
+    $labels = array(
+        'Ready (observed)'=>array('Ready','Correct label roll detected. Printer is idle.'),
+        'Disabled'=>array('Disabled','Disabled in printer settings.'),
+        'Unknown — Mac not connected'=>array('Unavailable','Check the print server connection.'),
+        'Not authorized'=>array('Not connected','Review printer access in settings.'),
+        'No recent health report'=>array('Status unavailable','Waiting for a current printer status.'),
+        'Not mapped on Mac'=>array('Not configured','Ask an administrator to configure this printer.'),
+        'Profile not validated'=>array('Setup required','Printer setup is incomplete.'),
+    );
+    $display = $labels[$status] ?? array($status,implode(' ',$row['details']));
+    return array('status'=>$display[0],'message'=>$display[1],
+        'tone'=>surfside_kids_status_tone($status));
+}
+
 function surfside_kids_print_health_html($status) {
     ob_start();
     $connection = $status['connection'] ?? 'Status unavailable';
+    $connection_labels = array('Heartbeat received recently'=>'Connected','Heartbeat stale'=>'Connection unavailable',
+        'No heartbeat yet'=>'Waiting for connection','Not paired'=>'Not configured');
     ?>
     <div class="surfside-kids-health-top">
-        <strong>Mac print service</strong>
-        <span class="surfside-kids-status" data-tone="<?php echo esc_attr(surfside_kids_status_tone($connection)); ?>"><?php echo esc_html($connection === 'Heartbeat received recently' ? 'Connected' : $connection); ?></span>
+        <div class="surfside-kids-server-status">
+            <strong>Print server</strong>
+            <span class="surfside-kids-status" data-tone="<?php echo esc_attr(surfside_kids_status_tone($connection)); ?>"><?php echo esc_html($connection_labels[$connection] ?? $connection); ?></span>
+        </div>
         <?php if (!empty($status['last_heartbeat'])) : ?>
-            <span class="surfside-kids-meta">Last heartbeat: <?php echo esc_html(surfside_kids_local_timestamp($status['last_heartbeat'])); ?></span>
+            <details class="surfside-kids-server-details" data-kids-disclosure="server">
+                <summary>Connection details</summary>
+                <p>Last seen: <?php echo esc_html(surfside_kids_local_timestamp($status['last_heartbeat'])); ?></p>
+            </details>
         <?php endif; ?>
     </div>
     <div class="surfside-kids-health-grid">
-        <?php foreach (($status['printers'] ?? array()) as $row) : ?>
-            <div class="surfside-kids-health-card">
-                <strong><?php echo esc_html($row['name']); ?></strong>
-                <span class="surfside-kids-status" data-tone="<?php echo esc_attr(surfside_kids_status_tone($row['status'])); ?>"><?php echo esc_html($row['status'] === 'Ready (observed)' ? 'Ready' : $row['status']); ?></span>
-                <?php if ($row['status'] !== 'Ready (observed)' && $row['status'] !== 'Disabled') : ?>
-                    <p><?php echo esc_html(implode(' ', $row['details'])); ?></p>
-                <?php endif; ?>
+        <?php foreach (($status['printers'] ?? array()) as $row) :
+            $display = surfside_kids_printer_display($row); ?>
+            <div class="surfside-kids-health-card" data-tone="<?php echo esc_attr($display['tone']); ?>">
+                <div class="surfside-kids-printer-heading">
+                    <strong><?php echo esc_html($row['name']); ?></strong>
+                    <span class="surfside-kids-status" data-tone="<?php echo esc_attr($display['tone']); ?>"><?php echo esc_html($display['status']); ?></span>
+                </div>
+                <p class="surfside-kids-printer-message"><?php echo esc_html($display['message']); ?></p>
                 <details data-kids-disclosure="<?php echo esc_attr('printer-'.$row['printer_id']); ?>">
                     <summary>Diagnostics</summary>
                     <p>Printer ID: <?php echo esc_html($row['printer_id']); ?></p>
@@ -230,6 +256,12 @@ function surfside_kids_print_health_panel() {
         var last = new WeakMap();
         function queue() { return document.querySelector('#surfside-kids-print-queue [data-job-history]'); }
         function queueNote() { return document.querySelector('#surfside-kids-print-queue [data-queue-poll]'); }
+        function queueSummary(summary) {
+            var node = document.querySelector('#surfside-kids-print-queue [data-queue-summary]');
+            if (!node) return;
+            node.textContent = summary && typeof summary.label === 'string' ? summary.label : 'Status unavailable';
+            node.dataset.tone = summary && ['good','bad','pending','neutral'].includes(summary.tone) ? summary.tone : 'bad';
+        }
         // Only escaped, same-origin, server-rendered fragments are inserted.
         // Never rebuild forms outside the history or interrupt focused controls.
         function replaceFragment(node, html) {
@@ -258,6 +290,7 @@ function surfside_kids_print_health_panel() {
             note.textContent = message;
             var qn = queueNote();
             if (qn) qn.textContent = 'Print history may be out of date.';
+            queueSummary(null);
         }
         async function poll() {
             clearTimeout(timer);
@@ -278,6 +311,7 @@ function surfside_kids_print_health_panel() {
                 replaceFragment(health,result.data.health_html);
                 note.textContent = 'Updates automatically while this page is open.';
                 var qn = queueNote();
+                queueSummary(result.data.queue_summary);
                 if (typeof result.data.queue_html === 'string') {
                     var updated = replaceFragment(queue(),result.data.queue_html);
                     if (qn) qn.textContent = updated ? 'Print history updates automatically.' : 'History changed; refresh resumes after leaving the selected control.';
