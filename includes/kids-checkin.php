@@ -1,11 +1,11 @@
 <?php
 /**
- * Surfside Kids: staff-only foundation. No public routes or child records yet.
+ * Surfside Kids: staff-only foundation. Family storage is not exposed to clients.
  * Installation and module state changes are explicit, authorized staff actions.
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 5;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 6;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -44,20 +44,20 @@ function surfside_kids_can_view_foundation() {
 /** Stable site-local tables. Attendance groups are not public ministry content. */
 function surfside_kids_table_names() {
     global $wpdb;
-    return array(
+    return array_merge(array(
         'groups' => $wpdb->prefix . 'surfside_kids_groups',
         'stations' => $wpdb->prefix . 'surfside_kids_stations',
         'printers' => $wpdb->prefix . 'surfside_kids_printers',
         'print_jobs' => $wpdb->prefix . 'surfside_kids_print_jobs',
-    );
+    ), surfside_kids_family_table_names());
 }
 
-/** Additive configuration schema; no family or attendance records. */
+/** Additive configuration and family storage schema; no attendance records. */
 function surfside_kids_schema_sql() {
     global $wpdb;
     $tables = surfside_kids_table_names();
     $collate = $wpdb->get_charset_collate();
-    return array(
+    return array_merge(array(
         "CREATE TABLE {$tables['groups']} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             slug varchar(64) NOT NULL,
@@ -114,19 +114,20 @@ function surfside_kids_schema_sql() {
             UNIQUE KEY active_printer_id (active_printer_id),
             KEY created_at (created_at)
         ) $collate;",
-    );
+    ), surfside_kids_family_schema_sql());
 }
 
 /** Verify the installed columns and required unique indexes before recording success. */
 function surfside_kids_verify_schema() {
     global $wpdb;
-    $expected = array(
+    $expected = array_merge(array(
         'groups' => array('id','slug','name','eligibility_guidance','location',
             'requires_label','requires_guardian_pickup','enabled','sort_order'),
         'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
         'printers' => array('id','slug','name','location','profile','enabled'),
         'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
-    );
+    ), surfside_kids_family_schema_columns());
+    $family_keys = surfside_kids_family_primary_keys();
     foreach (surfside_kids_table_names() as $key => $table) {
         // Table names are constructed exclusively from WordPress's trusted prefix.
         $columns = $wpdb->get_col("SHOW COLUMNS FROM $table", 0);
@@ -140,6 +141,13 @@ function surfside_kids_verify_schema() {
             if ((int) $index['Non_unique'] === 0) {
                 $unique[$index['Key_name']][(int) $index['Seq_in_index']] = $index['Column_name'];
             }
+        }
+        if (isset($family_keys[$key])) {
+            if (($unique['PRIMARY'] ?? array()) !== $family_keys[$key]) return false;
+            // Check transactional storage before registration writers are introduced.
+            $engine = $wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',$table));
+            if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB') !== 0) return false;
+            continue;
         }
         if ($key === 'print_jobs') {
             if (($unique['PRIMARY'] ?? array()) !== array(1 => 'job_id') ||
@@ -363,3 +371,4 @@ require_once __DIR__ . '/kids-printer-health.php';
 require_once __DIR__ . '/kids-print-claims.php';
 require_once __DIR__ . '/kids-live-print.php';
 require_once __DIR__ . '/kids-dashboard-ui.php';
+require_once __DIR__ . '/kids-family-schema.php';
