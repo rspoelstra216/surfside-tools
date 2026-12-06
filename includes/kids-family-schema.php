@@ -14,6 +14,8 @@ function surfside_kids_family_table_names() {
         'child_guardians'=>$prefix.'child_guardians',
         'child_care'=>$prefix.'child_care',
         'pickup_events'=>$prefix.'pickup_events',
+        'safety_events'=>$prefix.'safety_events',
+        'family_audit'=>$prefix.'family_audit',
     );
 }
 
@@ -107,6 +109,30 @@ function surfside_kids_family_schema_sql() {
             PRIMARY KEY  (child_id,guardian_id,revision),
             KEY guardian_id (guardian_id)
         ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$t['safety_events']} (
+            family_id char(32) NOT NULL,
+            child_id char(32) NOT NULL DEFAULT '',
+            subject_id char(32) NOT NULL,
+            kind varchar(24) NOT NULL,
+            revision bigint(20) unsigned NOT NULL,
+            state varchar(24) NOT NULL,
+            details text NOT NULL,
+            actor_user_id bigint(20) unsigned NOT NULL,
+            recorded_at datetime NOT NULL,
+            PRIMARY KEY  (family_id,child_id,subject_id,kind,revision),
+            KEY subject_id (subject_id)
+        ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$t['family_audit']} (
+            id char(32) NOT NULL,
+            family_id char(32) NOT NULL,
+            action varchar(40) NOT NULL,
+            subject_id char(32) NOT NULL DEFAULT '',
+            child_id char(32) NOT NULL DEFAULT '',
+            actor_user_id bigint(20) unsigned NOT NULL,
+            recorded_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            KEY family_id (family_id,recorded_at)
+        ) ENGINE=InnoDB $collate;",
     );
 }
 
@@ -121,6 +147,8 @@ function surfside_kids_family_schema_columns() {
         'child_guardians'=>array('child_id','guardian_id','relationship','created_at','updated_at'),
         'child_care'=>array('child_id','allergy_status','allergies','medical_notes','care_instructions','emergency_name','emergency_phone','emergency_relationship','updated_by_user_id','created_at','updated_at'),
         'pickup_events'=>array('child_id','guardian_id','revision','state','actor_user_id','recorded_at'),
+        'safety_events'=>array('family_id','child_id','subject_id','kind','revision','state','details','actor_user_id','recorded_at'),
+        'family_audit'=>array('id','family_id','action','subject_id','child_id','actor_user_id','recorded_at'),
     );
 }
 
@@ -134,5 +162,7 @@ function surfside_kids_family_primary_keys() {
         'child_guardians'=>array(1=>'child_id',2=>'guardian_id'),
         'child_care'=>array(1=>'child_id'),
         'pickup_events'=>array(1=>'child_id',2=>'guardian_id',3=>'revision'),
+        'safety_events'=>array(1=>'family_id',2=>'child_id',3=>'subject_id',4=>'kind',5=>'revision'),
+        'family_audit'=>array(1=>'id'),
     );
 }
