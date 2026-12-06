@@ -183,7 +183,7 @@ function surfside_kids_family_audit_panel($profile) {
             <div class="surfside-kids-job">
                 <strong><?php echo esc_html(ucfirst(str_replace('_',' ',$row['action']))); ?></strong>
                 <p><?php echo esc_html(implode(' · ',array_filter(array($names[$row['subject_id']] ?? '',$names[$row['child_id']] ?? '')))); ?></p>
-                <div class="surfside-kids-meta"><?php echo esc_html(surfside_kids_local_timestamp($row['recorded_at']).' · Staff user #'.$row['actor_user_id']); ?></div>
+                <div class="surfside-kids-meta"><?php echo esc_html(surfside_kids_local_timestamp($row['recorded_at']).' · '.(!empty($row['actor_firebase_hash'])?'My Surfside account':'Staff user #'.$row['actor_user_id'])); ?></div>
             </div>
         <?php endforeach; ?>
         <p class="surfside-kids-meta">Latest 50 changes recorded since this activity log was introduced.</p>
