@@ -3,7 +3,7 @@
 if (!defined('ABSPATH')) { exit; }
 
 function surfside_kids_family_edit_actions() {
-    return array('rename_family','edit_guardian','edit_child','add_guardian','add_child','edit_relationship');
+    return array('rename_family','edit_guardian','edit_child','add_guardian','add_child','edit_relationship','edit_care');
 }
 
 function surfside_kids_family_edit_nonce_action($action,$family,$person,$child,$revision) {
@@ -63,6 +63,7 @@ function surfside_kids_family_values_match($row,$fields) {
 
 function surfside_kids_family_edit_target($profile,$action,$person,$child) {
     if ($action === 'rename_family') return $profile['family'];
+    if ($action === 'edit_care') return $profile['care'][$person] ?? null;
     if (in_array($action,array('edit_guardian','add_guardian'),true)) return surfside_kids_family_edit_row($profile,'guardians',$person);
     if (in_array($action,array('edit_child','add_child'),true)) return surfside_kids_family_edit_row($profile,'children',$person);
     return surfside_kids_family_relationship_row($profile,$person,$child);
@@ -79,6 +80,7 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
         $fields=$name === null ? null : array('name'=>$name);
     } elseif (in_array($action,array('edit_guardian','add_guardian'),true)) $fields=surfside_kids_guardian_fields($raw);
     elseif (in_array($action,array('edit_child','add_child'),true)) $fields=surfside_kids_child_fields($raw);
+    elseif ($action === 'edit_care') $fields=surfside_kids_care_fields($raw);
     else {
         $relationship=$raw['relationship'] ?? null;
         // Blank means no new relationship, not an implicit unlink. Existing
@@ -110,7 +112,11 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
         $current=surfside_kids_family_edit_target($profile,$action,$person,$child);
         if ($add && $current !== null) return 'family_duplicate';
         if (!hash_equals(surfside_kids_family_revision($current),$revision)) return 'family_stale';
-        if (!$add && $action !== 'edit_relationship' && $current === null) return 'family_failed';
+        if (!$add && !in_array($action,array('edit_relationship','edit_care'),true) && $current === null) return 'family_failed';
+        if ($action === 'edit_care') {
+            if (surfside_kids_family_edit_row($profile,'children',$person) === null) return 'family_failed';
+            if (!array_key_exists($person,$profile['care']) || !surfside_kids_family_exclusive_member($t['family_children'],'child_id',$person,$family)) return 'family_shared';
+        }
         if (in_array($action,array('edit_guardian','edit_child'),true) &&
             !surfside_kids_family_exclusive_member($t[$members],$column,$person,$family)) return 'family_shared';
         if ($action === 'edit_relationship') {
@@ -132,6 +138,13 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
             if (count($profile[$kind]) >= 100) return 'family_limit';
             if (!surfside_kids_family_insert($t[$kind],array('id'=>$person)+$fields+array('created_at'=>$now,'updated_at'=>$now),$marker) ||
                 !surfside_kids_family_insert($t[$members],array('family_id'=>$family,$column=>$person,'created_at'=>$now),$marker)) return 'family_failed';
+        } elseif ($action === 'edit_care') {
+            $key=array('child_id'=>$person);
+            $fields['updated_by_user_id']=(int)get_current_user_id();
+            $fields['updated_at']=$now;
+            if ($current === null) {
+                if (!surfside_kids_family_insert($t['child_care'],$key+$fields+array('created_at'=>$now),$marker)) return 'family_failed';
+            } elseif (!surfside_kids_family_edit_update($t['child_care'],$fields,$key,$marker)) return 'family_failed';
         } elseif ($action === 'edit_relationship') {
             $key=array('guardian_id'=>$person,'child_id'=>$child);
             if ($current === null) {
