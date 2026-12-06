@@ -28,15 +28,15 @@ function surfside_kids_child_care_panel($profile,$child) {
         <?php if ($status==='reported') : ?><p><?php echo esc_html($row['allergies']); ?></p><?php endif; ?>
     </div>
     <?php endif; ?>
-    <?php foreach (array('medical_notes'=>'Medical considerations','care_instructions'=>'Special care instructions') as $key=>$label) : if (!empty($row[$key])) : ?>
+    <?php foreach (array('medical_notes'=>'Medical considerations','care_instructions'=>'Behavioral needs & special care instructions') as $key=>$label) : if (!empty($row[$key])) : ?>
         <p><strong><?php echo esc_html($label); ?>:</strong> <?php echo esc_html($row[$key]); ?></p>
     <?php endif; endforeach; ?>
     <?php if (!empty($row['emergency_name'])) : ?>
         <p><strong>Emergency contact:</strong> <?php echo esc_html(implode(' · ',array_filter(array($row['emergency_name'],$row['emergency_relationship'],$row['emergency_phone'])))); ?></p>
     <?php endif; ?>
-    <?php if ($status==='unknown' && empty($row['medical_notes']) && empty($row['care_instructions']) && empty($row['emergency_name'])) : ?><p class="surfside-kids-meta">No care information entered.</p><?php endif; ?>
+    <?php if ($status==='unknown' && empty($row['medical_notes']) && empty($row['care_instructions']) && empty($row['emergency_name'])) : ?><p class="surfside-kids-meta">No allergies or special care information entered.</p><?php endif; ?>
     <details class="surfside-kids-profile-edit">
-        <summary>Edit health &amp; care</summary>
+        <summary>Edit allergies &amp; special care</summary>
         <?php surfside_kids_family_edit_form_start('edit_care',$profile['family']['id'],$id,'',$row); ?>
         <div class="surfside-kids-family-fields">
             <label>Allergy status
@@ -48,7 +48,7 @@ function surfside_kids_child_care_panel($profile,$child) {
             </label>
             <?php surfside_kids_care_textarea('allergies','Allergy details',$row,500); ?>
             <?php surfside_kids_care_textarea('medical_notes','Medical considerations',$row,1500); ?>
-            <?php surfside_kids_care_textarea('care_instructions','Special care instructions',$row,1500); ?>
+            <?php surfside_kids_care_textarea('care_instructions','Behavioral needs & special care instructions',$row,1500); ?>
         </div>
         <h4 class="surfside-kids-care-heading">Primary emergency contact</h4>
         <div class="surfside-kids-family-fields">
