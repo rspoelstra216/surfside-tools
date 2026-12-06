@@ -194,19 +194,19 @@ function surfside_kids_equipment_panel($notice = '') {
     <section class="surfside-staff-panel" id="surfside-kids-equipment">
         <h2>Stations &amp; Printers</h2>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
-        <p class="surfside-staff-muted">Configuration only. Live connection and printer observations are shown in Printer health; physical testing requires separate authorization. Enabled does not mean online or ready. Choose logical printer identifiers here now; the Mac will map them to physical printer IP addresses and profiles when we connect it. No macOS printer installation is required.</p>
+        <p class="surfside-staff-muted">Assign printers to check-in stations. See Printing for live status.</p>
         <?php if ($printers === null || $stations === null) : ?>
             <p role="alert">Equipment configuration could not be loaded. No changes are available.</p>
         <?php else : ?>
             <?php $by_id = array_column($printers, null, 'id'); ?>
             <h3>Check-in stations</h3>
-            <p>Every station is universal for now. Group restrictions, device credentials and rotating QR codes will be added in later milestones.</p>
+            <p>Stations can serve all ministry groups.</p>
             <?php if (array_diff_key(surfside_kids_station_defaults(), array_fill_keys(array_column($stations, 'slug'), true))) : ?>
                 <form method="post" action="<?php echo esc_url(surfside_tools_staff_page_url('surfside-kids')); ?>">
                     <?php wp_nonce_field('surfside_kids_equipment', 'surfside_kids_equipment_nonce'); ?>
                     <input type="hidden" name="surfside_kids_action" value="seed_stations">
                     <button class="surfside-staff-button-secondary" type="submit">Add default stations</button>
-                    <p class="surfside-staff-muted">Kids Check In Station 1 and Kids Check In Station 2 start disabled and unassigned.</p>
+                    <p class="surfside-staff-muted">Default stations start disabled and unassigned.</p>
                 </form>
             <?php endif; ?>
             <?php foreach ($stations as $row) :
@@ -223,7 +223,7 @@ function surfside_kids_equipment_panel($notice = '') {
                 </details>
             <?php endif; ?>
             <h3>Printers</h3>
-            <p>Register each physical printer once using a unique identifier. Assign one printer to a station; unassign it before moving it to another station.</p>
+            <p>Register each printer once. Unassign it before moving it to another station.</p>
             <?php foreach ($printers as $row) : ?>
                 <details class="surfside-kids-equipment-entry">
                     <summary><?php echo esc_html($row['name']); ?> — <?php echo (int) $row['enabled'] ? 'Enabled' : 'Disabled'; ?></summary>
