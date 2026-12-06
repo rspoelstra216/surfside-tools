@@ -19,8 +19,7 @@ function surfside_kids_family_text($value,$limit,$required=false) {
 
 /** Shared descriptive choices. These labels do not establish any permission. */
 function surfside_kids_relationship_options() {
-    return array('Parent','Mother','Father','Stepparent','Stepmother','Stepfather',
-        'Adoptive parent','Foster parent','Legal guardian','Grandparent','Grandmother','Grandfather',
+    return array('Mother','Father','Stepparent','Foster parent','Legal guardian','Grandmother','Grandfather',
         'Sibling','Aunt','Uncle','Other relative','Family friend','Other');
 }
 
