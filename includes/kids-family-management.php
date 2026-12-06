@@ -137,6 +137,8 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
             if (!$allowed) return 'family_invalid';
         }
         if ($action === 'edit_pickup' && $fields['state']==='granted' && surfside_kids_safety_restricted($profile,$child,$person)) return 'family_invalid';
+        if (in_array($action,array('add_guardian','edit_guardian'),true) &&
+            !surfside_kids_safety_guardian_name_available($profile,$person,$fields)) return 'family_invalid';
         if ($action === 'edit_guardian' && !surfside_kids_sms_phone_change($profile,$family,$person,$fields['phone'],$marker)) return 'family_failed';
         if ($action === 'edit_pickup' && ($current['state'] ?? 'revoked') === $fields['state']) return 'family_saved';
         $now=gmdate('Y-m-d H:i:s');
