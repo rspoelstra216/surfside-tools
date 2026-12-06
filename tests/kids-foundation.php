@@ -811,3 +811,26 @@ $fixture_job['active_printer_id']=1;
 $html=surfside_kids_print_history_html(array($fixture_job),array());
 expect(str_contains($html,'cancel_live_test'),true,'queued physical job retains cancellation form');
 echo "Dashboard presentation checks passed.\n";
+
+expect(surfside_kids_print_queue_summary(array()),array('label'=>'No pending jobs','tone'=>'neutral'),'empty collapsed queue');
+expect(surfside_kids_print_queue_summary(null),array('label'=>'Status unavailable','tone'=>'bad'),'unavailable queue not presented as empty');
+expect(surfside_kids_print_queue_summary(array($fixture_job)),array('label'=>'1 active job','tone'=>'pending'),'active job visible when collapsed');
+$fixture_job['state']='uncertain';
+expect(surfside_kids_print_queue_summary(array($fixture_job)),array('label'=>'1 job needs attention','tone'=>'bad'),'uncertain job visible when collapsed');
+$ready_row=array('name'=>'Printer 1','printer_id'=>'kids-printer-1','status'=>'Ready (observed)',
+    'details'=>array('Expected model and media; printer reported idle.'),'diagnostics'=>array());
+expect(surfside_kids_printer_display($ready_row),array('status'=>'Ready','message'=>'Correct label roll detected. Printer is idle.','tone'=>'good'),'plain-language ready display');
+$fault_row=array_merge($ready_row,array('status'=>'Not ready','details'=>array('Close the printer cover.','Load the correct label roll.'),'diagnostics'=>array('cover_open','no_media_detected','ipp_not_ready')));
+expect(surfside_kids_printer_display($fault_row)['message'],'Close the printer cover. Load the correct label roll.','independent actionable faults preserved');
+$html=surfside_kids_print_health_html(array('connection'=>'Heartbeat received recently','printers'=>array($ready_row,$fault_row)));
+expect(str_contains($html,'Print server'),true,'friendly connection label');
+expect(str_contains($html,'Mac print service'),false,'platform not shown as server label');
+expect(strpos($html,'>Ready</span>') < strpos($html,'Correct label roll detected.'),true,'status precedes explanation');
+expect(str_contains($html,'Close the printer cover.'),true,'fault guidance rendered');
+ob_start();
+surfside_kids_test_print_form(array(array('id'=>1,'name'=>'Printer 1')));
+$html=ob_get_clean();
+expect(str_contains($html,'type="submit" name="confirm_live_test" value="1"'),true,'clicking test print supplies explicit confirmation');
+expect(str_contains($html,'type="checkbox"'),false,'no redundant confirmation checkbox');
+expect(str_contains($html,'queue_protocol_test'),false,'no simulated test action');
+echo "Simplified printing display checks passed.\n";
