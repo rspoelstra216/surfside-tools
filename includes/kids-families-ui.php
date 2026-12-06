@@ -1,0 +1,185 @@
+<?php
+/** Protected family registration and review views. */
+if (!defined('ABSPATH')) { exit; }
+
+function surfside_kids_family_child_fields($index,$groups) {
+    $prefix = 'family[children]['.$index.']';
+    ?>
+    <fieldset class="surfside-kids-person" data-family-child>
+        <legend>Child <span data-child-number><?php echo esc_html($index === '__INDEX__' ? '' : (string)((int)$index+1)); ?></span></legend>
+        <div class="surfside-kids-family-fields">
+            <label>First name <input name="<?php echo esc_attr($prefix.'[first_name]'); ?>" maxlength="100" required></label>
+            <label>Last name <input name="<?php echo esc_attr($prefix.'[last_name]'); ?>" maxlength="100" required></label>
+            <label>Preferred name <input name="<?php echo esc_attr($prefix.'[preferred_name]'); ?>" maxlength="100"></label>
+            <label>Date of birth <input type="date" name="<?php echo esc_attr($prefix.'[birth_date]'); ?>" min="1900-01-01" max="<?php echo esc_attr(gmdate('Y-m-d')); ?>"></label>
+            <label>Grade <input name="<?php echo esc_attr($prefix.'[grade]'); ?>" maxlength="32"></label>
+            <label>Preferred ministry
+                <select name="<?php echo esc_attr($prefix.'[preferred_group_id]'); ?>">
+                    <option value="">Not assigned</option>
+                    <?php foreach ($groups as $group) : if ((int)$group['enabled'] !== 1) continue; ?>
+                        <option value="<?php echo esc_attr($group['id']); ?>"><?php echo esc_html($group['name']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Guardian's relationship to child <input name="<?php echo esc_attr($prefix.'[relationship]'); ?>" maxlength="64" placeholder="e.g. Parent"></label>
+        </div>
+        <?php if ($index !== '0') : ?><button type="button" class="surfside-staff-button-secondary" data-remove-child>Remove child</button><?php endif; ?>
+    </fieldset>
+    <?php
+}
+
+function surfside_kids_family_registration_form($groups) {
+    $request_id = bin2hex(random_bytes(16));
+    ?>
+    <form method="post" action="<?php echo esc_url(surfside_kids_dashboard_url('families')); ?>" autocomplete="off" id="surfside-kids-family-form">
+        <input type="hidden" name="surfside_kids_action" value="create_test_family">
+        <input type="hidden" name="family_request_id" value="<?php echo esc_attr($request_id); ?>">
+        <input type="hidden" name="surfside_kids_family_nonce" value="<?php echo esc_attr(wp_create_nonce('surfside_kids_create_test_family_'.$request_id)); ?>">
+        <label class="surfside-kids-family-name">Family name <input name="family[name]" maxlength="120" required></label>
+        <fieldset class="surfside-kids-person">
+            <legend>Guardian</legend>
+            <div class="surfside-kids-family-fields">
+                <label>First name <input name="family[guardian][first_name]" maxlength="100" required></label>
+                <label>Last name <input name="family[guardian][last_name]" maxlength="100" required></label>
+                <label>Phone <input type="tel" name="family[guardian][phone]" maxlength="32"></label>
+                <label>Email <input type="email" name="family[guardian][email]" maxlength="254"></label>
+            </div>
+        </fieldset>
+        <div data-family-children><?php surfside_kids_family_child_fields('0',$groups); ?></div>
+        <template data-child-template><?php surfside_kids_family_child_fields('__INDEX__',$groups); ?></template>
+        <div class="surfside-kids-actions">
+            <button type="button" class="surfside-staff-button-secondary" data-add-child hidden>Add child</button>
+            <button type="submit" class="surfside-staff-button">Create family</button>
+        </div>
+    </form>
+    <script>
+    (function(){
+        var form=document.getElementById('surfside-kids-family-form');
+        if(!form)return;
+        var children=form.querySelector('[data-family-children]');
+        var add=form.querySelector('[data-add-child]');
+        var template=form.querySelector('[data-child-template]');
+        var next=1;
+        function refresh(){
+            var rows=children.querySelectorAll('[data-family-child]');
+            rows.forEach(function(row,i){row.querySelector('[data-child-number]').textContent=String(i+1);});
+            add.disabled=rows.length>=8;
+        }
+        add.hidden=false;
+        add.addEventListener('click',function(){
+            if(children.querySelectorAll('[data-family-child]').length>=8)return;
+            var clone=template.content.cloneNode(true);
+            clone.querySelectorAll('[name]').forEach(function(input){input.name=input.name.replace('__INDEX__',String(next));});
+            next++;
+            children.appendChild(clone);
+            refresh();
+            var rows=children.querySelectorAll('[data-family-child]');
+            rows[rows.length-1].querySelector('input').focus();
+        });
+        children.addEventListener('click',function(event){
+            var button=event.target.closest('[data-remove-child]');
+            if(!button)return;
+            button.closest('[data-family-child]').remove();
+            refresh();
+            add.focus();
+        });
+    }());
+    </script>
+    <?php
+}
+
+function surfside_kids_family_profile_html($profile,$groups) {
+    if (!surfside_kids_family_access() || !is_array($profile)) return;
+    $group_names = array_column($groups,'name','id');
+    $names = array();
+    foreach ($profile['guardians'] as $g) $names[$g['id']] = $g['first_name'].' '.$g['last_name'];
+    ?>
+    <section class="surfside-staff-panel">
+        <p><a href="<?php echo esc_url(surfside_kids_dashboard_url('families')); ?>">All families</a></p>
+        <h2><?php echo esc_html($profile['family']['name']); ?></h2>
+        <p class="surfside-kids-meta">Test family · Created <?php echo esc_html(surfside_kids_local_timestamp($profile['family']['created_at'])); ?></p>
+        <h3>Guardians</h3>
+        <div class="surfside-kids-family-grid">
+            <?php foreach ($profile['guardians'] as $g) : ?>
+                <div class="surfside-kids-person-card">
+                    <strong><?php echo esc_html($names[$g['id']]); ?></strong>
+                    <?php if ($g['phone'] !== '') : ?><p><?php echo esc_html($g['phone']); ?></p><?php endif; ?>
+                    <?php if ($g['email'] !== '') : ?><p><?php echo esc_html($g['email']); ?></p><?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <h3>Children</h3>
+        <div class="surfside-kids-family-grid">
+            <?php foreach ($profile['children'] as $c) : ?>
+                <div class="surfside-kids-person-card">
+                    <strong><?php echo esc_html($c['first_name'].' '.$c['last_name']); ?></strong>
+                    <?php if ($c['preferred_name'] !== '') : ?><p>Preferred name: <?php echo esc_html($c['preferred_name']); ?></p><?php endif; ?>
+                    <p>Birthday: <?php echo esc_html($c['birth_date'] ?? 'Not provided'); ?></p>
+                    <p>Grade: <?php echo esc_html($c['grade'] !== '' ? $c['grade'] : 'Not provided'); ?></p>
+                    <p>Ministry: <?php echo esc_html($group_names[$c['preferred_group_id']] ?? 'Not assigned'); ?></p>
+                    <?php foreach ($profile['relationships'] as $r) : if ($r['child_id'] !== $c['id'] || !isset($names[$r['guardian_id']])) continue; ?>
+                        <p><?php echo esc_html($names[$r['guardian_id']].' — '.$r['relationship']); ?></p>
+                    <?php endforeach; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <p class="surfside-kids-meta">Relationships do not establish check-in or pickup permissions.</p>
+    </section>
+    <?php
+}
+
+function surfside_kids_families_panel($result='') {
+    if (!surfside_kids_family_access()) return;
+    $groups=surfside_kids_groups();
+    ?>
+    <style>
+        .surfside-kids-family-fields,.surfside-kids-family-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:10px 0}
+        .surfside-kids-family-fields label,.surfside-kids-family-name{display:flex;flex-direction:column;gap:5px;font-weight:600}
+        .surfside-kids-family-fields input,.surfside-kids-family-fields select,.surfside-kids-family-name input{width:100%;box-sizing:border-box;border:1px solid #aebbc9;border-radius:6px;padding:9px;color:#071b3a;background:#fff;min-height:42px}
+        .surfside-kids-family-name{max-width:440px;margin:14px 0}
+        .surfside-kids-person{border:1px solid #dce5ed;border-radius:8px;padding:12px 16px;margin:18px 0;min-width:0}
+        .surfside-kids-person legend{font-weight:700;padding:0 6px}
+        .surfside-kids-person-card{border:1px solid #dce5ed;border-radius:8px;padding:14px;overflow-wrap:anywhere}
+        .surfside-kids-family-list a{display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;padding:12px 0;border-top:1px solid #dce5ed;color:#0b4f9c}
+    </style>
+    <?php
+    if ($groups === null) { echo '<section class="surfside-staff-panel"><p role="alert">Family management unavailable.</p></section>'; return; }
+    $id = isset($_GET['family_id']) && is_string($_GET['family_id']) ? wp_unslash($_GET['family_id']) : '';
+    if ($id !== '') {
+        $profile=surfside_kids_test_family_profile($id);
+        if ($profile === null) {
+            ?><section class="surfside-staff-panel"><p>Family unavailable.</p><a href="<?php echo esc_url(surfside_kids_dashboard_url('families')); ?>">All families</a></section><?php
+            return;
+        }
+        surfside_kids_family_profile_html($profile,$groups);
+        return;
+    }
+    $rows=surfside_kids_test_family_list();
+    $notices=array('family_created'=>'Family created.','family_duplicate'=>'This registration already exists.','family_invalid'=>'Review the family details and try again.',
+        'family_failed'=>'Registration could not be confirmed. Review the family list before retrying.','family_denied'=>'Access denied.');
+    ?>
+    <section class="surfside-staff-panel">
+        <h2>Families</h2>
+        <p class="surfside-staff-muted">Development registration — use fictional names and contact details only.</p>
+        <?php if (isset($notices[$result])) : ?><p role="status"><?php echo esc_html($notices[$result]); ?></p><?php endif; ?>
+        <?php if ($rows === null) : ?><p role="alert">Family list unavailable. Reload before registering.</p>
+        <?php else : ?>
+            <details class="surfside-kids-simulated" <?php if (!$rows || $result === 'family_invalid') echo 'open'; ?>>
+                <summary><strong>New family</strong></summary>
+                <?php surfside_kids_family_registration_form($groups); ?>
+            </details>
+            <h3>Registered families</h3>
+            <?php if (!$rows) : ?><p>No families registered yet.</p><?php endif; ?>
+            <div class="surfside-kids-family-list">
+                <?php foreach (array_slice($rows,0,100) as $family) : ?>
+                    <a href="<?php echo esc_url(add_query_arg('family_id',$family['id'],surfside_kids_dashboard_url('families'))); ?>">
+                        <strong><?php echo esc_html($family['name']); ?></strong>
+                        <span class="surfside-kids-meta"><?php echo esc_html(surfside_kids_local_timestamp($family['created_at'])); ?> ›</span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+            <?php if (count($rows)>100) : ?><p class="surfside-kids-meta">Showing the most recent 100 test families.</p><?php endif; ?>
+        <?php endif; ?>
+    </section>
+    <?php
+}
