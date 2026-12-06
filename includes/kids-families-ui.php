@@ -166,7 +166,7 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                     <details class="surfside-kids-profile-edit"><summary>Edit child</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'child',$c,$groups); ?></details>
                     </details>
                     <details class="surfside-kids-profile-section">
-                    <summary>Health &amp; care</summary>
+                    <summary>Allergies &amp; special care</summary>
                     <?php surfside_kids_child_care_panel($profile,$c); ?>
                     </details>
                     <?php surfside_kids_profile_relationship_forms($profile,$c); ?>
