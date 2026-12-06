@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 7;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 8;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -387,6 +387,8 @@ require_once __DIR__ . '/kids-live-print.php';
 require_once __DIR__ . '/kids-dashboard-ui.php';
 require_once __DIR__ . '/kids-family-schema.php';
 require_once __DIR__ . '/kids-family-registration.php';
+require_once __DIR__ . '/kids-child-care.php';
 require_once __DIR__ . '/kids-family-management.php';
 require_once __DIR__ . '/kids-families-ui.php';
 require_once __DIR__ . '/kids-family-management-ui.php';
+require_once __DIR__ . '/kids-child-care-ui.php';

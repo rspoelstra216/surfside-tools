@@ -203,5 +203,7 @@ function surfside_kids_test_family_profile($id) {
     // Descriptive relationships are limited to adults and children in this household.
     $relationships = $wpdb->get_results($wpdb->prepare("SELECT r.child_id,r.guardian_id,r.relationship FROM {$t['child_guardians']} r INNER JOIN {$t['family_children']} c ON c.child_id=r.child_id INNER JOIN {$t['family_guardians']} g ON g.guardian_id=r.guardian_id AND g.family_id=c.family_id WHERE c.family_id=%s ORDER BY r.child_id,r.guardian_id LIMIT 10001",$id),ARRAY_A);
     if ($wpdb->last_error || !is_array($relationships) || count($relationships)>10000) return null;
-    return array('family'=>$family,'guardians'=>$guardians,'children'=>$children,'relationships'=>$relationships);
+    $care=surfside_kids_test_family_care($id);
+    if ($care === null) return null;
+    return array('family'=>$family,'guardians'=>$guardians,'children'=>$children,'relationships'=>$relationships,'care'=>$care);
 }

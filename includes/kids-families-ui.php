@@ -137,6 +137,7 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                         <p><?php echo esc_html($names[$r['guardian_id']].' — '.$r['relationship']); ?></p>
                     <?php endforeach; ?>
                     <details class="surfside-kids-profile-edit"><summary>Edit child</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'child',$c,$groups); ?></details>
+                    <?php surfside_kids_child_care_panel($profile,$c); ?>
                     <?php surfside_kids_profile_relationship_forms($profile,$c); ?>
                 </div>
             <?php endforeach; ?>
@@ -154,7 +155,7 @@ function surfside_kids_families_panel($result='') {
     <style>
         .surfside-kids-family-fields,.surfside-kids-family-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:10px 0}
         .surfside-kids-family-fields label,.surfside-kids-family-name{display:flex;flex-direction:column;gap:5px;font-weight:600}
-        .surfside-kids-family-fields input,.surfside-kids-family-fields select,.surfside-kids-family-name input{width:100%;box-sizing:border-box;border:1px solid #aebbc9;border-radius:6px;padding:9px;color:#071b3a;background:#fff;min-height:42px}
+        .surfside-kids-family-fields input,.surfside-kids-family-fields select,.surfside-kids-family-fields textarea,.surfside-kids-family-name input{width:100%;box-sizing:border-box;border:1px solid #aebbc9;border-radius:6px;padding:9px;color:#071b3a;background:#fff;min-height:42px}
         .surfside-kids-family-name{max-width:440px;margin:14px 0}
         .surfside-kids-person{border:1px solid #dce5ed;border-radius:8px;padding:12px 16px;margin:18px 0;min-width:0}
         .surfside-kids-person legend{font-weight:700;padding:0 6px}

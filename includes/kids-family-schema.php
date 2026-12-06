@@ -12,6 +12,7 @@ function surfside_kids_family_table_names() {
         'family_guardians'=>$prefix.'family_guardians',
         'family_children'=>$prefix.'family_children',
         'child_guardians'=>$prefix.'child_guardians',
+        'child_care'=>$prefix.'child_care',
     );
 }
 
@@ -81,6 +82,20 @@ function surfside_kids_family_schema_sql() {
             PRIMARY KEY  (child_id,guardian_id),
             KEY guardian_id (guardian_id)
         ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$t['child_care']} (
+            child_id char(32) NOT NULL,
+            allergy_status varchar(24) NOT NULL DEFAULT 'unknown',
+            allergies text NOT NULL,
+            medical_notes text NOT NULL,
+            care_instructions text NOT NULL,
+            emergency_name varchar(160) NOT NULL DEFAULT '',
+            emergency_phone varchar(32) NOT NULL DEFAULT '',
+            emergency_relationship varchar(64) NOT NULL DEFAULT '',
+            updated_by_user_id bigint(20) unsigned NOT NULL,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (child_id)
+        ) ENGINE=InnoDB $collate;",
     );
 }
 
@@ -93,6 +108,7 @@ function surfside_kids_family_schema_columns() {
         'family_guardians'=>array('family_id','guardian_id','created_at'),
         'family_children'=>array('family_id','child_id','created_at'),
         'child_guardians'=>array('child_id','guardian_id','relationship','created_at','updated_at'),
+        'child_care'=>array('child_id','allergy_status','allergies','medical_notes','care_instructions','emergency_name','emergency_phone','emergency_relationship','updated_by_user_id','created_at','updated_at'),
     );
 }
 
@@ -104,5 +120,6 @@ function surfside_kids_family_primary_keys() {
         'family_guardians'=>array(1=>'family_id',2=>'guardian_id'),
         'family_children'=>array(1=>'family_id',2=>'child_id'),
         'child_guardians'=>array(1=>'child_id',2=>'guardian_id'),
+        'child_care'=>array(1=>'child_id'),
     );
 }

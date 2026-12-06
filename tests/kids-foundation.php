@@ -53,9 +53,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 5;
 expect(surfside_kids_operational(), false, 'schema v5 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 6;
 expect(surfside_kids_operational(), false, 'schema v6 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 8;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 7;
+expect(surfside_kids_operational(), false, 'schema v7 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 9;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 8;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -842,10 +844,10 @@ echo "Simplified printing display checks passed.\n";
 
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
-expect(count($family_tables),6,'six independent family storage tables');
-expect(count(surfside_kids_table_names()),10,'retain all four prior tables');
+expect(count($family_tables),7,'family and private care storage tables');
+expect(count(surfside_kids_table_names()),11,'retain all four prior configuration tables');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
-expect(substr_count($family_sql,'ENGINE=InnoDB'),6,'transactional family storage');
+expect(substr_count($family_sql,'ENGINE=InnoDB'),7,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,guardian_id)'),true,'guardians may belong to multiple households');
 expect(str_contains($family_sql,'PRIMARY KEY  (child_id,guardian_id)'),true,'child-specific relationship uniqueness');
@@ -894,7 +896,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v7 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v8 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -1084,6 +1086,18 @@ class KidsFamilyManagementFixture extends KidsFamilyRegistrationFixture {
         $children=array_column(array_filter($this->rows['fixture_surfside_kids_family_children'] ?? array(),static function($r)use($family){return $r['family_id']===$family;}),'child_id');
         if (str_starts_with($sql,'SELECT g.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_guardians'] ?? array(),static function($r)use($guardians){return in_array($r['id'],$guardians,true);}));
         if (str_starts_with($sql,'SELECT c.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_children'] ?? array(),static function($r)use($children){return in_array($r['id'],$children,true);}));
+        if (str_starts_with($sql,'SELECT m.child_id,c.child_id AS care_child_id')) {
+            $family_row=$this->get_row(array('SELECT id FROM fixture_surfside_kids_families WHERE id=%s AND is_test=1',array($family)),ARRAY_A);
+            if (!$family_row) return array();
+            $result=array();
+            foreach ($children as $cid) {
+                $members=array_filter($this->rows['fixture_surfside_kids_family_children'] ?? array(),static function($r)use($cid){return $r['child_id']===$cid;});
+                if (count($members)!==1) continue;
+                $care=array_values(array_filter($this->rows['fixture_surfside_kids_child_care'] ?? array(),static function($r)use($cid){return $r['child_id']===$cid;}));
+                $result[]=$care ? array('care_child_id'=>$cid)+$care[0] : array('child_id'=>$cid,'care_child_id'=>null);
+            }
+            return $result;
+        }
         if (str_starts_with($sql,'SELECT r.child_id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_child_guardians'] ?? array(),static function($r)use($guardians,$children){return in_array($r['guardian_id'],$guardians,true)&&in_array($r['child_id'],$children,true);}));
         throw new RuntimeException('Unexpected profile query');
     }
@@ -1163,3 +1177,52 @@ $legacy_html=ob_get_clean();
 expect(str_contains($legacy_html,'Parent (previous value)'),true,'legacy relationship preserved for review');
 expect(str_contains($legacy_html,'<option value="Parent">'),false,'legacy relationship not selectable for new saves');
 echo "Streamlined relationship checks passed.\n";
+
+
+// Private child care, explicit allergy status and a primary emergency contact.
+function sanitize_textarea_field($value) { return trim(strip_tags((string)$value)); }
+expect(isset($family_tables['child_care']),true,'private child care table');
+expect(surfside_kids_family_primary_keys()['child_care'],array(1=>'child_id'),'one care record per child');
+$care=array('allergy_status'=>'reported','allergies'=>'Peanuts','medical_notes'=>'Fictional medical note',
+    'care_instructions'=>'Fictional care instruction','emergency_name'=>'Morgan Patterson','emergency_phone'=>'321-555-0150','emergency_relationship'=>'Grandparent');
+expect(surfside_kids_care_fields($care),$care,'valid child care fields');
+foreach (array(array('allergy_status'=>'none_reported'),array('allergies'=>''),array('emergency_phone'=>'.......'),
+    array('emergency_name'=>''),array('emergency_relationship'=>'Pickup approved'),array('medical_notes'=>str_repeat('x',1501))) as $change) {
+    expect(surfside_kids_care_fields(array_replace($care,$change)),null,'invalid care combination rejected');
+}
+$empty_care=array('allergy_status'=>'unknown','allergies'=>'','medical_notes'=>'','care_instructions'=>'',
+    'emergency_name'=>'','emergency_phone'=>'','emergency_relationship'=>'');
+expect(surfside_kids_care_fields($empty_care),$empty_care,'unknown care is valid, distinct from no known allergies');
+$profile=surfside_kids_test_family_profile($family);
+expect(array_key_exists($kid['id'],$profile['care']),true,'exclusive child included');
+expect($profile['care'][$kid['id']],null,'missing record not treated as no allergies');
+expect(array_key_exists($new_child,$profile['care']),false,'shared child care excluded');
+$role='kids-volunteer';
+expect(surfside_kids_test_family_care($family),null,'volunteer cannot read care');
+expect(surfside_kids_family_manage('edit_care',$family,$kid['id'],'',$none,$care),'family_denied','volunteer cannot write care');
+$role='kids-manager';
+expect(surfside_kids_family_manage('edit_care',$family,str_repeat('9',32),'',$none,$care),'family_failed','nonmember care denied');
+expect(surfside_kids_family_manage('edit_care',$family,$new_child,'',$none,$care),'family_shared','shared child care denied');
+$wpdb->fail_table='fixture_surfside_kids_child_care';
+$before=$wpdb->rows;
+expect(surfside_kids_family_manage('edit_care',$family,$kid['id'],'',$none,$care),'family_failed','care write failure');
+expect($wpdb->rows,$before,'failed care save rolls back');
+$wpdb->fail_table='';
+expect(surfside_kids_family_manage('edit_care',$family,$kid['id'],'',$none,$care),'family_saved','create child care record');
+$profile=surfside_kids_test_family_profile($family);
+$saved=$profile['care'][$kid['id']];
+expect(surfside_kids_family_values_match($saved,$care),true,'care fields persisted');
+expect((int)$saved['updated_by_user_id'],$family_actor,'care editor recorded');
+expect(count($wpdb->rows['fixture_surfside_kids_child_guardians']),count($before['fixture_surfside_kids_child_guardians']),'emergency contact creates no guardian relationship');
+$care_rev=surfside_kids_family_revision($saved);
+expect(surfside_kids_family_manage('edit_care',$family,$kid['id'],'',$none,$empty_care),'family_stale','stale care submission rejected');
+$updated=array_replace($empty_care,array('allergy_status'=>'none_reported'));
+expect(surfside_kids_family_manage('edit_care',$family,$kid['id'],'',$care_rev,$updated),'family_saved','explicitly clear allergy details and contact');
+$profile=surfside_kids_test_family_profile($family);
+expect($profile['care'][$kid['id']]['allergy_status'],'none_reported','explicit no known allergy status retained');
+ob_start();
+surfside_kids_child_care_panel($profile,$kid);
+$care_html=ob_get_clean();
+expect(str_contains($care_html,'No known allergies reported'),true,'allergy state displayed');
+expect(str_contains($care_html,'Emergency contact status does not authorize pickup'),true,'contact authorization distinction visible');
+echo "Child care checks passed.\n";
