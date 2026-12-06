@@ -17,6 +17,7 @@ function surfside_kids_family_table_names() {
         'safety_events'=>$prefix.'safety_events',
         'family_audit'=>$prefix.'family_audit',
         'parent_accounts'=>$prefix.'parent_accounts',
+        'parent_invites'=>$prefix.'parent_invites',
     );
 }
 
@@ -147,6 +148,18 @@ function surfside_kids_family_schema_sql() {
             UNIQUE KEY guardian_id (guardian_id),
             KEY family_id (family_id)
         ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$t['parent_invites']} (
+            guardian_id char(32) NOT NULL,
+            family_id char(32) NOT NULL,
+            token_hash char(64) NOT NULL,
+            email_hash char(64) NOT NULL,
+            expires_at datetime NOT NULL,
+            state varchar(16) NOT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (guardian_id),
+            UNIQUE KEY token_hash (token_hash),
+            KEY family_id (family_id)
+        ) ENGINE=InnoDB $collate;",
     );
 }
 
@@ -164,6 +177,7 @@ function surfside_kids_family_schema_columns() {
         'safety_events'=>array('family_id','child_id','subject_id','kind','revision','state','details','actor_user_id','actor_firebase_hash','recorded_at'),
         'family_audit'=>array('id','family_id','action','subject_id','child_id','actor_user_id','actor_firebase_hash','recorded_at'),
         'parent_accounts'=>array('uid_hash','family_id','guardian_id','state','created_at'),
+        'parent_invites'=>array('guardian_id','family_id','token_hash','email_hash','expires_at','state','created_at'),
     );
 }
 
@@ -180,5 +194,6 @@ function surfside_kids_family_primary_keys() {
         'safety_events'=>array(1=>'family_id',2=>'child_id',3=>'subject_id',4=>'kind',5=>'revision'),
         'family_audit'=>array(1=>'id'),
         'parent_accounts'=>array(1=>'uid_hash'),
+        'parent_invites'=>array(1=>'guardian_id'),
     );
 }
