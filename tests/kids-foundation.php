@@ -61,9 +61,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 9;
 expect(surfside_kids_operational(), false, 'schema v9 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 10;
 expect(surfside_kids_operational(), false, 'schema v10 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 12;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 11;
+expect(surfside_kids_operational(), false, 'schema v11 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 13;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 12;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -850,10 +852,10 @@ echo "Simplified printing display checks passed.\n";
 
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
-expect(count($family_tables),11,'family, care, pickup, safety and parent account tables');
-expect(count(surfside_kids_table_names()),15,'retain all four prior configuration tables');
+expect(count($family_tables),12,'family, care, pickup, safety and parent account tables');
+expect(count(surfside_kids_table_names()),16,'retain all four prior configuration tables');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
-expect(substr_count($family_sql,'ENGINE=InnoDB'),11,'transactional family storage');
+expect(substr_count($family_sql,'ENGINE=InnoDB'),12,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,guardian_id)'),true,'guardians may belong to multiple households');
 expect(str_contains($family_sql,'PRIMARY KEY  (child_id,guardian_id)'),true,'child-specific relationship uniqueness');
@@ -902,7 +904,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v11 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v12 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -1554,6 +1556,15 @@ expect(surfside_kids_parent_registration_fields($bad),null,'every child requires
 class KidsParentFixture extends KidsFamilyManagementFixture {
     public function get_row($query,$mode) {
         $sql=$query[0];$hash=$query[1][0];
+        if (str_contains($sql,'fixture_surfside_kids_parent_invites')) {
+            foreach ($this->rows['fixture_surfside_kids_parent_invites'] ?? array() as $i)
+                if (str_contains($sql,'WHERE token_hash=') ? $i['token_hash']===$hash : $i['guardian_id']===$hash) return $i;
+            return null;
+        }
+        if (str_starts_with($sql,'SELECT g.id,g.first_name,g.last_name,g.email FROM')) {
+            foreach ($this->rows['fixture_surfside_kids_guardians'] ?? array() as $g) if ($g['id']===$hash) return $g;
+            return null;
+        }
         if (str_starts_with($sql,'SELECT revision,state,details FROM')) {
             $current=null;
             foreach ($this->rows['fixture_surfside_kids_safety_events'] ?? array() as $e)
@@ -1563,7 +1574,7 @@ class KidsParentFixture extends KidsFamilyManagementFixture {
         }
         if (str_contains($sql,'fixture_surfside_kids_parent_accounts')) {
             foreach ($this->rows['fixture_surfside_kids_parent_accounts'] ?? array() as $a) {
-                if ($a['uid_hash']!==$hash) continue;
+                if (str_contains($sql,'WHERE guardian_id=') ? $a['guardian_id']!==$hash : $a['uid_hash']!==$hash) continue;
                 if (str_starts_with($sql,'SELECT uid_hash')) return array_intersect_key($a,array_flip(array('uid_hash','family_id','guardian_id','state')));
                 if ($a['state']!=='active') return null;
                 foreach ($this->rows['fixture_surfside_kids_families'] as $f) {
@@ -1735,3 +1746,51 @@ $view=surfside_kids_parent_safety_read($hash_a);
 expect(surfside_kids_family_edit_row($view,'children',$cid),null,'revoked management hides child safety');
 expect(is_wp_error(surfside_kids_parent_safety_update($hash_a,$grant)),true,'revoked management blocks safety mutation');
 echo "Parent pickup, restriction and consent fixture checks passed.\n";
+
+
+// Invitation linking is staff-reviewed, one-time, and never creates permissions.
+$wpdb=new KidsParentFixture();
+$a=surfside_kids_parent_register($hash_a,$parent_raw);
+$account=surfside_kids_parent_account($hash_a);$family=$account['family_id'];$cid=$a['children'][0]['id'];
+$guardian=str_repeat('9',32);
+$wpdb->rows['fixture_surfside_kids_guardians'][]=array('id'=>$guardian,'first_name'=>'Invited','last_name'=>'Guardian','phone'=>'555-0124','email'=>'invite@example.invalid');
+$wpdb->rows['fixture_surfside_kids_family_guardians'][]=array('family_id'=>$family,'guardian_id'=>$guardian);
+$claims=array('sub'=>'parent-b','email_verified'=>true,'email'=>'invite@example.invalid');
+$role='kids-volunteer';
+expect(surfside_kids_invite_staff('issue',$family,$guardian,true),null,'volunteer cannot issue invitation');
+$role='kids-manager';
+expect(surfside_kids_invite_staff('issue',$family,$guardian,false),null,'staff verification acknowledgment required');
+$issued=surfside_kids_invite_staff('issue',$family,$guardian,true);
+expect(strlen($issued['code']),64,'high entropy invitation code');
+expect(str_contains(json_encode($wpdb->rows),$issued['code']),false,'plaintext invitation never stored');
+$wrong=$claims;$wrong['email']='wrong@example.invalid';
+expect(is_wp_error(surfside_kids_invite_redeem($wrong,array('code'=>$issued['code']))),true,'wrong verified email denied');
+$wrong=$claims;$wrong['email_verified']=false;
+expect(is_wp_error(surfside_kids_invite_redeem($wrong,array('code'=>$issued['code']))),true,'unverified recipient denied');
+$wpdb->rows['fixture_surfside_kids_parent_invites'][0]['expires_at']='2000-01-01 00:00:00';
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$issued['code']))),true,'expired invitation denied');
+$issued=surfside_kids_invite_staff('issue',$family,$guardian,true);
+expect(surfside_kids_invite_staff('cancel',$family,$guardian,true)['action'],'cancel','staff cancellation');
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$issued['code']))),true,'cancelled invitation denied');
+$issued=surfside_kids_invite_staff('issue',$family,$guardian,true);
+$old=$issued['code'];$issued=surfside_kids_invite_staff('issue',$family,$guardian,true);
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$old))),true,'reissued invitation invalidates old code');
+$before=$wpdb->rows;$wpdb->fail_table='fixture_surfside_kids_family_audit';
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$issued['code']))),true,'audit failure denies link');
+expect($wpdb->rows,$before,'link and token consumption roll back together');
+$wpdb->fail_table='';
+$linked=surfside_kids_invite_redeem($claims,array('code'=>$issued['code']));
+expect($linked['family']['id'],$family,'invited account joins original family');
+expect($linked['children'],array(),'family membership does not grant child access');
+expect(count($wpdb->rows['fixture_surfside_kids_families']),1,'no duplicate family created');
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$issued['code']))),true,'one-time code cannot be reused');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$cid,'subject_id'=>$guardian,
+    'kind'=>'guardian_manage','revision'=>1,'state'=>'granted','details'=>'[]');
+expect(count(surfside_kids_parent_profile($hash_b)['children']),1,'explicit child grant permits linked account access');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$cid,'subject_id'=>$guardian,
+    'kind'=>'restriction','revision'=>1,'state'=>'active','details'=>'[]');
+expect(count(surfside_kids_parent_profile($hash_b)['children']),0,'restriction overrides linked account');
+expect(surfside_kids_invite_staff('revoke',$family,$guardian,true)['action'],'revoke','staff can revoke account');
+expect(is_wp_error(surfside_kids_parent_profile($hash_b)),true,'revoked account denied');
+expect(surfside_kids_invite_staff('issue',$family,$guardian,true),null,'revoked account cannot silently relink');
+echo "Parent invitation and account revocation fixture checks passed.\n";
