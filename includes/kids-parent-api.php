@@ -19,7 +19,7 @@ function surfside_kids_parent_test_allowed($claims) {
 function surfside_kids_parent_error($code,$status) {
     $messages=array('unavailable'=>'My Family is not available yet.','auth'=>'Sign in to My Surfside again.',
         'denied'=>'My Family is not available for this account.','invalid'=>'Review the registration information.',
-        'conflict'=>'This account already has a family.','failed'=>'My Family could not be loaded or saved.');
+        'conflict'=>'This account already has a family.','stale'=>'Your family information changed. Refresh and try again.','failed'=>'My Family could not be loaded or saved.');
     return new WP_Error('kids_parent_'.$code,$messages[$code],array('status'=>$status));
 }
 
@@ -72,7 +72,9 @@ function surfside_kids_parent_profile($hash) {
     if ($wpdb->last_error || !$family) return surfside_kids_parent_error('denied',403);
     // Authorization, binding and child membership are checked in the same query.
     // No confidential notes, other adults' contact details or ungranted children.
-    $children=$wpdb->get_results($wpdb->prepare("SELECT c.id,c.first_name,c.last_name,c.preferred_name,c.birth_date,c.grade,c.preferred_group_id,r.relationship
+    $children=$wpdb->get_results($wpdb->prepare("SELECT c.id,c.first_name,c.last_name,c.preferred_name,c.birth_date,c.grade,c.preferred_group_id,r.relationship,
+        care.child_id AS care_child_id,care.allergy_status,care.allergies,care.medical_notes,care.care_instructions,
+        care.emergency_name,care.emergency_phone,care.emergency_relationship
         FROM {$t['parent_accounts']} a
         INNER JOIN {$t['families']} f ON f.id=a.family_id AND f.is_test=1
         INNER JOIN {$t['family_guardians']} g ON g.family_id=f.id AND g.guardian_id=a.guardian_id
@@ -80,6 +82,7 @@ function surfside_kids_parent_profile($hash) {
         INNER JOIN {$t['children']} c ON c.id=m.child_id
         INNER JOIN {$t['safety_events']} e ON e.family_id=f.id AND e.child_id=c.id AND e.subject_id=a.guardian_id AND e.kind='guardian_manage' AND e.state='granted'
         LEFT JOIN {$t['child_guardians']} r ON r.child_id=c.id AND r.guardian_id=a.guardian_id
+        LEFT JOIN {$t['child_care']} care ON care.child_id=c.id
         WHERE a.uid_hash=%s AND a.state='active'
         AND NOT EXISTS (SELECT 1 FROM {$t['family_guardians']} og WHERE og.guardian_id=a.guardian_id AND og.family_id<>f.id)
         AND NOT EXISTS (SELECT 1 FROM {$t['family_children']} oc WHERE oc.child_id=c.id AND oc.family_id<>f.id)
@@ -88,12 +91,24 @@ function surfside_kids_parent_profile($hash) {
             AND NOT EXISTS (SELECT 1 FROM {$t['safety_events']} y WHERE y.family_id=x.family_id AND y.child_id=x.child_id AND y.subject_id=x.subject_id AND y.kind=x.kind AND y.revision>x.revision))
         ORDER BY c.last_name,c.first_name,c.id LIMIT 101",$hash),ARRAY_A);
     if ($wpdb->last_error || !is_array($children) || count($children)>100) return surfside_kids_parent_error('failed',503);
+    $groups=surfside_kids_parent_groups();
+    if ($groups===null) return surfside_kids_parent_error('failed',503);
+    $care_keys=array_flip(array('allergy_status','allergies','medical_notes','care_instructions','emergency_name','emergency_phone','emergency_relationship'));
+    foreach ($children as &$child) {
+        $care=($child['care_child_id'] ?? null)!==null ? array_intersect_key($child,$care_keys) : null;
+        $child=array_diff_key($child,$care_keys,array('care_child_id'=>true));
+        $child['revision']=surfside_kids_family_revision($child);
+        $child['care']=$care;
+        $child['care_revision']=surfside_kids_family_revision($care);
+    }
+    unset($child);
+    $contact=array('first_name'=>$family['first_name'],'last_name'=>$family['last_name'],'phone'=>$family['phone'],'email'=>$family['email']);
     // Re-check the binding after the scoped reads; no stale link can be reused.
     $current=surfside_kids_parent_account($hash);
     if ($wpdb->last_error || $current!==$account) return surfside_kids_parent_error('denied',403);
     return array('status'=>'registered','family'=>array('id'=>$family['id'],'name'=>$family['name']),
-        'contact'=>array('first_name'=>$family['first_name'],'last_name'=>$family['last_name'],'phone'=>$family['phone'],'email'=>$family['email']),
-        'children'=>$children);
+        'contact'=>$contact,'contact_revision'=>surfside_kids_family_revision($contact),
+        'children'=>$children,'groups'=>$groups,'relationships'=>surfside_kids_relationship_options());
 }
 
 function surfside_kids_parent_registration_fields($raw) {
@@ -168,13 +183,15 @@ function surfside_kids_parent_route($request) {
     if (is_wp_error($claims)) return $claims;
     $hash=surfside_kids_parent_uid_hash($claims);
     if ($request->get_method()==='GET') return rest_ensure_response(surfside_kids_parent_profile($hash));
-    if ($request->get_method()!=='POST' || strlen($request->get_body())>32768) return surfside_kids_parent_error('invalid',400);
+    if (strlen($request->get_body())>32768) return surfside_kids_parent_error('invalid',400);
+    if ($request->get_method()==='PATCH') return rest_ensure_response(surfside_kids_parent_update($hash,$request->get_json_params()));
+    if ($request->get_method()!=='POST') return surfside_kids_parent_error('invalid',400);
     return rest_ensure_response(surfside_kids_parent_register($hash,$request->get_json_params()));
 }
 
 add_action('rest_api_init',function(){
     register_rest_route('surfside/v1','/kids-family',array(
-        'methods'=>array('GET','POST'),'permission_callback'=>function($request){
+        'methods'=>array('GET','POST','PATCH'),'permission_callback'=>function($request){
             $claims=surfside_kids_parent_identity($request);
             return is_wp_error($claims)?$claims:true;
         },'callback'=>'surfside_kids_parent_route'));

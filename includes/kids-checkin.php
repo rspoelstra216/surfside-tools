@@ -401,3 +401,5 @@ require_once __DIR__ . '/kids-child-pickup-ui.php';
 require_once __DIR__ . '/kids-family-safety-ui.php';
 
 require_once __DIR__ . '/kids-parent-api.php';
+
+require_once __DIR__ . '/kids-parent-management.php';
