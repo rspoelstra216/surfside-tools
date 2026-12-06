@@ -21,11 +21,13 @@ function surfside_kids_child_care_panel($profile,$child) {
     $status=$row['allergy_status'] ?? 'unknown';
     $statuses=surfside_kids_care_status_options();
     ?>
+    <?php if ($status !== 'unknown') : ?>
     <div class="surfside-kids-care-summary">
         <strong>Allergies:</strong>
         <span><?php echo esc_html($statuses[$status] ?? 'Not reviewed'); ?></span>
         <?php if ($status==='reported') : ?><p><?php echo esc_html($row['allergies']); ?></p><?php endif; ?>
     </div>
+    <?php endif; ?>
     <details class="surfside-kids-profile-edit">
         <summary>Care &amp; emergency contact</summary>
         <?php surfside_kids_family_edit_form_start('edit_care',$profile['family']['id'],$id,'',$row); ?>
@@ -41,8 +43,7 @@ function surfside_kids_child_care_panel($profile,$child) {
             <?php surfside_kids_care_textarea('medical_notes','Medical considerations',$row,1500); ?>
             <?php surfside_kids_care_textarea('care_instructions','Special care instructions',$row,1500); ?>
         </div>
-        <p class="surfside-kids-meta">Enter allergy details when allergies are reported. Clear the details explicitly before changing the status to not reviewed or no known allergies.</p>
-        <h4>Primary emergency contact</h4>
+        <h4 class="surfside-kids-care-heading">Primary emergency contact</h4>
         <div class="surfside-kids-family-fields">
             <?php surfside_kids_profile_input('emergency_name','Contact name',$row,160); ?>
             <?php surfside_kids_profile_input('emergency_phone','Phone',$row,32,false,'tel'); ?>
@@ -58,6 +59,34 @@ function surfside_kids_child_care_panel($profile,$child) {
         <p class="surfside-kids-meta">Emergency contact status does not authorize pickup. Leave all contact fields blank if not provided.</p>
         <?php if ($row !== null) : ?><p class="surfside-kids-meta">Last updated <?php echo esc_html(surfside_kids_local_timestamp($row['updated_at'])); ?></p><?php endif; ?>
         <?php surfside_kids_profile_save_button('Save care information'); ?>
+        <script>
+        (function(){
+            var form=document.currentScript.previousElementSibling;
+            if(!form || form.tagName!=='FORM')return;
+            var status=form.querySelector('[name="profile[allergy_status]"]');
+            var details=form.querySelector('[name="profile[allergies]"]');
+            if(!status || !details)return;
+            var label=details.closest('label');
+            var previous=status.value;
+            function refresh(){
+                var reported=status.value==='reported';
+                label.hidden=!reported && details.value.trim()==='';
+                details.required=reported;
+            }
+            status.addEventListener('change',function(){
+                if(status.value!=='reported' && details.value.trim()!==''){
+                    if(!window.confirm('Remove the allergy details when saving?')){
+                        status.value=previous;
+                        return;
+                    }
+                    details.value='';
+                }
+                previous=status.value;
+                refresh();
+            });
+            refresh();
+        }());
+        </script>
     </details>
     <?php
 }

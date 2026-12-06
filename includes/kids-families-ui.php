@@ -95,6 +95,12 @@ function surfside_kids_family_registration_form($groups) {
     <?php
 }
 
+function surfside_kids_profile_birth_date($value) {
+    if (!is_string($value) || !preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/',$value,$parts) ||
+        !checkdate((int)$parts[2],(int)$parts[3],(int)$parts[1])) return 'Not provided';
+    return $parts[2].'/'.$parts[3].'/'.$parts[1];
+}
+
 function surfside_kids_family_profile_html($profile,$groups,$result='') {
     if (!surfside_kids_family_access() || !is_array($profile)) return;
     $group_names = array_column($groups,'name','id');
@@ -130,7 +136,7 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                 <div class="surfside-kids-person-card">
                     <strong><?php echo esc_html($c['first_name'].' '.$c['last_name']); ?></strong>
                     <?php if ($c['preferred_name'] !== '') : ?><p>Preferred name: <?php echo esc_html($c['preferred_name']); ?></p><?php endif; ?>
-                    <p>Birthday: <?php echo esc_html($c['birth_date'] ?? 'Not provided'); ?></p>
+                    <p>Birthday: <?php echo esc_html(surfside_kids_profile_birth_date($c['birth_date'] ?? null)); ?></p>
                     <p>Grade: <?php echo esc_html($c['grade'] !== '' ? $c['grade'] : 'Not provided'); ?></p>
                     <p>Ministry: <?php echo esc_html($group_names[$c['preferred_group_id']] ?? 'Not assigned'); ?></p>
                     <?php foreach ($profile['relationships'] as $r) : if ($r['child_id'] !== $c['id'] || !isset($names[$r['guardian_id']])) continue; ?>
@@ -139,6 +145,7 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                     <details class="surfside-kids-profile-edit"><summary>Edit child</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'child',$c,$groups); ?></details>
                     <?php surfside_kids_child_care_panel($profile,$c); ?>
                     <?php surfside_kids_profile_relationship_forms($profile,$c); ?>
+                    <?php surfside_kids_child_pickup_panel($profile,$c); ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -162,6 +169,9 @@ function surfside_kids_families_panel($result='') {
         .surfside-kids-profile-edit{margin:12px 0;padding:10px 0;border-top:1px solid #dce5ed}
         .surfside-kids-profile-edit summary{font-weight:600;color:#0b4f9c;cursor:pointer}
         .surfside-kids-profile-edit form{margin:10px 0 14px}
+        .surfside-kids-care-heading{font-size:1.05rem;font-weight:650;line-height:1.4;margin:16px 0 8px}
+        .surfside-kids-pickup-person{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;border-bottom:1px solid #dce5ed;padding:8px 0}
+        .surfside-kids-pickup-person form{margin:0}
         .surfside-kids-person-card{border:1px solid #dce5ed;border-radius:8px;padding:14px;overflow-wrap:anywhere}
         .surfside-kids-family-list a{display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;padding:12px 0;border-top:1px solid #dce5ed;color:#0b4f9c}
     </style>

@@ -55,9 +55,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 6;
 expect(surfside_kids_operational(), false, 'schema v6 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 7;
 expect(surfside_kids_operational(), false, 'schema v7 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 9;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 8;
+expect(surfside_kids_operational(), false, 'schema v8 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 10;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 9;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -844,10 +846,10 @@ echo "Simplified printing display checks passed.\n";
 
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
-expect(count($family_tables),7,'family and private care storage tables');
-expect(count(surfside_kids_table_names()),11,'retain all four prior configuration tables');
+expect(count($family_tables),8,'family, care and pickup history tables');
+expect(count(surfside_kids_table_names()),12,'retain all four prior configuration tables');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
-expect(substr_count($family_sql,'ENGINE=InnoDB'),7,'transactional family storage');
+expect(substr_count($family_sql,'ENGINE=InnoDB'),8,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,guardian_id)'),true,'guardians may belong to multiple households');
 expect(str_contains($family_sql,'PRIMARY KEY  (child_id,guardian_id)'),true,'child-specific relationship uniqueness');
@@ -896,7 +898,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v8 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v9 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -1086,6 +1088,20 @@ class KidsFamilyManagementFixture extends KidsFamilyRegistrationFixture {
         $children=array_column(array_filter($this->rows['fixture_surfside_kids_family_children'] ?? array(),static function($r)use($family){return $r['family_id']===$family;}),'child_id');
         if (str_starts_with($sql,'SELECT g.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_guardians'] ?? array(),static function($r)use($guardians){return in_array($r['id'],$guardians,true);}));
         if (str_starts_with($sql,'SELECT c.id,')) return array_values(array_filter($this->rows['fixture_surfside_kids_children'] ?? array(),static function($r)use($children){return in_array($r['id'],$children,true);}));
+        if (str_starts_with($sql,'SELECT e.child_id,e.guardian_id,e.revision')) {
+            $family_row=$this->get_row(array('SELECT id FROM fixture_surfside_kids_families WHERE id=%s AND is_test=1',array($family)),ARRAY_A);
+            if (!$family_row) return array();
+            $latest=array();
+            foreach ($this->rows['fixture_surfside_kids_pickup_events'] ?? array() as $event) {
+                if (!in_array($event['child_id'],$children,true) || !in_array($event['guardian_id'],$guardians,true)) continue;
+                $cm=array_filter($this->rows['fixture_surfside_kids_family_children'],static function($r)use($event){return $r['child_id']===$event['child_id'];});
+                $gm=array_filter($this->rows['fixture_surfside_kids_family_guardians'],static function($r)use($event){return $r['guardian_id']===$event['guardian_id'];});
+                if (count($cm)!==1 || count($gm)!==1) continue;
+                $key=$event['child_id'].':'.$event['guardian_id'];
+                if (!isset($latest[$key]) || $event['revision']>$latest[$key]['revision']) $latest[$key]=$event;
+            }
+            return array_values($latest);
+        }
         if (str_starts_with($sql,'SELECT m.child_id,c.child_id AS care_child_id')) {
             $family_row=$this->get_row(array('SELECT id FROM fixture_surfside_kids_families WHERE id=%s AND is_test=1',array($family)),ARRAY_A);
             if (!$family_row) return array();
@@ -1226,3 +1242,60 @@ $care_html=ob_get_clean();
 expect(str_contains($care_html,'No known allergies reported'),true,'allergy state displayed');
 expect(str_contains($care_html,'Emergency contact status does not authorize pickup'),true,'contact authorization distinction visible');
 echo "Child care checks passed.\n";
+
+
+// Explicit child-specific pickup grants retain their full transition history.
+expect(surfside_kids_family_primary_keys()['pickup_events'],array(1=>'child_id',2=>'guardian_id',3=>'revision'),'one ordered pickup history per child and guardian');
+$profile=surfside_kids_test_family_profile($family);
+expect(surfside_kids_pickup_label(surfside_kids_pickup_record($profile,$guardian_id,$kid['id'])),'Not authorized','Mother relationship does not confer pickup permission');
+expect(surfside_kids_pickup_label(surfside_kids_pickup_record($profile,$adult['id'],$kid['id'])),'Not authorized','Father relationship does not confer pickup permission');
+$grant=array('state'=>'granted');
+$revoke=array('state'=>'revoked');
+$role='kids-volunteer';
+expect(surfside_kids_test_family_pickup($family),null,'volunteer cannot read development grants');
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$none,$grant),'family_denied','volunteer cannot grant');
+$role='kids-manager';
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$none,array('state'=>'allowed')),'family_invalid','invalid grant rejected');
+expect(surfside_kids_family_manage('edit_pickup',$family,str_repeat('9',32),$kid['id'],$none,$grant),'family_failed','nonmember guardian rejected');
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$new_child,$none,$grant),'family_shared','shared child grant denied');
+$wpdb->fail_table='fixture_surfside_kids_pickup_events';
+$before=$wpdb->rows;
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$none,$grant),'family_failed','failed grant rejected');
+expect($wpdb->rows,$before,'failed grant leaves no history');
+$wpdb->fail_table='';
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$none,$grant),'family_saved','explicit grant recorded');
+$profile=surfside_kids_test_family_profile($family);
+$record=surfside_kids_pickup_record($profile,$guardian_id,$kid['id']);
+expect(surfside_kids_pickup_label($record),'Authorized','saved grant visible');
+expect((int)$record['revision'],1,'first grant revision');
+expect((int)$record['actor_user_id'],$family_actor,'grant editor recorded');
+expect(surfside_kids_pickup_label(surfside_kids_pickup_record($profile,$adult['id'],$kid['id'])),'Not authorized','other guardian unaffected');
+foreach ($profile['children'] as $other) {
+    if ($other['id']!==$kid['id']) expect(surfside_kids_pickup_label(surfside_kids_pickup_record($profile,$guardian_id,$other['id'])),'Not authorized','other child unaffected');
+}
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$none,$grant),'family_stale','stale grant replay rejected');
+$grant_rev=surfside_kids_family_revision($record);
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$grant_rev,$grant),'family_saved','unchanged state accepted without new event');
+expect(count($wpdb->rows['fixture_surfside_kids_pickup_events']),1,'unchanged grant creates no event');
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$grant_rev,$revoke),'family_saved','revocation recorded');
+$profile=surfside_kids_test_family_profile($family);
+$record=surfside_kids_pickup_record($profile,$guardian_id,$kid['id']);
+expect(surfside_kids_pickup_label($record),'Not authorized','revocation supersedes grant');
+expect((int)$record['revision'],2,'revocation increments revision');
+expect(count($wpdb->rows['fixture_surfside_kids_pickup_events']),2,'grant and revocation history preserved');
+expect($wpdb->rows['fixture_surfside_kids_pickup_events'][0]['state'],'granted','original grant retained');
+expect(surfside_kids_family_manage('edit_pickup',$family,$guardian_id,$kid['id'],$grant_rev,$grant),'family_stale','old form cannot restore revoked grant');
+ob_start();
+surfside_kids_child_pickup_panel($profile,$kid);
+$pickup_html=ob_get_clean();
+expect(str_contains($pickup_html,'Pickup authorization (0)'),true,'zero authorized guardians shown');
+expect(str_contains($pickup_html,'Not authorized'),true,'default denial visible');
+expect(surfside_kids_profile_birth_date('2018-04-22'),'04/22/2018','friendly birthday format');
+expect(surfside_kids_profile_birth_date('2019-02-29'),'Not provided','invalid date rejected');
+$profile['care'][$kid['id']]=null;
+ob_start();
+surfside_kids_child_care_panel($profile,$kid);
+$care_html=ob_get_clean();
+expect(str_contains($care_html,'surfside-kids-care-summary'),false,'unreviewed summary hidden');
+expect(str_contains($care_html,'surfside-kids-care-heading'),true,'compact emergency contact heading');
+echo "Pickup authorization and care presentation checks passed.\n";

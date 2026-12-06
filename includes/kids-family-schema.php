@@ -13,6 +13,7 @@ function surfside_kids_family_table_names() {
         'family_children'=>$prefix.'family_children',
         'child_guardians'=>$prefix.'child_guardians',
         'child_care'=>$prefix.'child_care',
+        'pickup_events'=>$prefix.'pickup_events',
     );
 }
 
@@ -96,6 +97,16 @@ function surfside_kids_family_schema_sql() {
             updated_at datetime NOT NULL,
             PRIMARY KEY  (child_id)
         ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$t['pickup_events']} (
+            child_id char(32) NOT NULL,
+            guardian_id char(32) NOT NULL,
+            revision bigint(20) unsigned NOT NULL,
+            state varchar(16) NOT NULL,
+            actor_user_id bigint(20) unsigned NOT NULL,
+            recorded_at datetime NOT NULL,
+            PRIMARY KEY  (child_id,guardian_id,revision),
+            KEY guardian_id (guardian_id)
+        ) ENGINE=InnoDB $collate;",
     );
 }
 
@@ -109,6 +120,7 @@ function surfside_kids_family_schema_columns() {
         'family_children'=>array('family_id','child_id','created_at'),
         'child_guardians'=>array('child_id','guardian_id','relationship','created_at','updated_at'),
         'child_care'=>array('child_id','allergy_status','allergies','medical_notes','care_instructions','emergency_name','emergency_phone','emergency_relationship','updated_by_user_id','created_at','updated_at'),
+        'pickup_events'=>array('child_id','guardian_id','revision','state','actor_user_id','recorded_at'),
     );
 }
 
@@ -121,5 +133,6 @@ function surfside_kids_family_primary_keys() {
         'family_children'=>array(1=>'family_id',2=>'child_id'),
         'child_guardians'=>array(1=>'child_id',2=>'guardian_id'),
         'child_care'=>array(1=>'child_id'),
+        'pickup_events'=>array(1=>'child_id',2=>'guardian_id',3=>'revision'),
     );
 }

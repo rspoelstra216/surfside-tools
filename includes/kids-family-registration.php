@@ -205,5 +205,7 @@ function surfside_kids_test_family_profile($id) {
     if ($wpdb->last_error || !is_array($relationships) || count($relationships)>10000) return null;
     $care=surfside_kids_test_family_care($id);
     if ($care === null) return null;
-    return array('family'=>$family,'guardians'=>$guardians,'children'=>$children,'relationships'=>$relationships,'care'=>$care);
+    $pickup=surfside_kids_test_family_pickup($id);
+    if ($pickup === null) return null;
+    return array('family'=>$family,'guardians'=>$guardians,'children'=>$children,'relationships'=>$relationships,'care'=>$care,'pickup'=>$pickup);
 }

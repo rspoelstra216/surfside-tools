@@ -3,7 +3,7 @@
 if (!defined('ABSPATH')) { exit; }
 
 function surfside_kids_family_edit_actions() {
-    return array('rename_family','edit_guardian','edit_child','add_guardian','add_child','edit_relationship','edit_care');
+    return array('rename_family','edit_guardian','edit_child','add_guardian','add_child','edit_relationship','edit_care','edit_pickup');
 }
 
 function surfside_kids_family_edit_nonce_action($action,$family,$person,$child,$revision) {
@@ -64,6 +64,7 @@ function surfside_kids_family_values_match($row,$fields) {
 function surfside_kids_family_edit_target($profile,$action,$person,$child) {
     if ($action === 'rename_family') return $profile['family'];
     if ($action === 'edit_care') return $profile['care'][$person] ?? null;
+    if ($action === 'edit_pickup') return surfside_kids_pickup_record($profile,$person,$child);
     if (in_array($action,array('edit_guardian','add_guardian'),true)) return surfside_kids_family_edit_row($profile,'guardians',$person);
     if (in_array($action,array('edit_child','add_child'),true)) return surfside_kids_family_edit_row($profile,'children',$person);
     return surfside_kids_family_relationship_row($profile,$person,$child);
@@ -74,13 +75,14 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
     if (!in_array($action,surfside_kids_family_edit_actions(),true) || !surfside_kids_family_id_valid($family) ||
         !is_string($revision) || !preg_match('/\A[0-9a-f]{64}\z/',$revision) || !is_array($raw)) return 'family_invalid';
     if (($action === 'rename_family' ? $person !== '' : !surfside_kids_family_id_valid($person)) ||
-        ($action === 'edit_relationship' ? !surfside_kids_family_id_valid($child) : $child !== '')) return 'family_invalid';
+        (in_array($action,array('edit_relationship','edit_pickup'),true) ? !surfside_kids_family_id_valid($child) : $child !== '')) return 'family_invalid';
     if ($action === 'rename_family') {
         $name=surfside_kids_family_text($raw['name'] ?? null,120,true);
         $fields=$name === null ? null : array('name'=>$name);
     } elseif (in_array($action,array('edit_guardian','add_guardian'),true)) $fields=surfside_kids_guardian_fields($raw);
     elseif (in_array($action,array('edit_child','add_child'),true)) $fields=surfside_kids_child_fields($raw);
     elseif ($action === 'edit_care') $fields=surfside_kids_care_fields($raw);
+    elseif ($action === 'edit_pickup') $fields=surfside_kids_pickup_state_valid($raw['state'] ?? null) ? array('state'=>$raw['state']) : null;
     else {
         $relationship=$raw['relationship'] ?? null;
         // Blank means no new relationship, not an implicit unlink. Existing
@@ -112,14 +114,14 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
         $current=surfside_kids_family_edit_target($profile,$action,$person,$child);
         if ($add && $current !== null) return 'family_duplicate';
         if (!hash_equals(surfside_kids_family_revision($current),$revision)) return 'family_stale';
-        if (!$add && !in_array($action,array('edit_relationship','edit_care'),true) && $current === null) return 'family_failed';
+        if (!$add && !in_array($action,array('edit_relationship','edit_care','edit_pickup'),true) && $current === null) return 'family_failed';
         if ($action === 'edit_care') {
             if (surfside_kids_family_edit_row($profile,'children',$person) === null) return 'family_failed';
             if (!array_key_exists($person,$profile['care']) || !surfside_kids_family_exclusive_member($t['family_children'],'child_id',$person,$family)) return 'family_shared';
         }
         if (in_array($action,array('edit_guardian','edit_child'),true) &&
             !surfside_kids_family_exclusive_member($t[$members],$column,$person,$family)) return 'family_shared';
-        if ($action === 'edit_relationship') {
+        if (in_array($action,array('edit_relationship','edit_pickup'),true)) {
             if (surfside_kids_family_edit_row($profile,'guardians',$person) === null ||
                 surfside_kids_family_edit_row($profile,'children',$child) === null) return 'family_failed';
             if (!surfside_kids_family_exclusive_member($t['family_guardians'],'guardian_id',$person,$family) ||
@@ -133,11 +135,19 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
                 ((int)$group['enabled'] === 1 || (!$add && (string)$current['preferred_group_id'] === (string)$fields['preferred_group_id']))) $allowed=true;
             if (!$allowed) return 'family_invalid';
         }
+        if ($action === 'edit_pickup' && ($current['state'] ?? 'revoked') === $fields['state']) return 'family_saved';
         $now=gmdate('Y-m-d H:i:s');
         if ($add) {
             if (count($profile[$kind]) >= 100) return 'family_limit';
             if (!surfside_kids_family_insert($t[$kind],array('id'=>$person)+$fields+array('created_at'=>$now,'updated_at'=>$now),$marker) ||
                 !surfside_kids_family_insert($t[$members],array('family_id'=>$family,$column=>$person,'created_at'=>$now),$marker)) return 'family_failed';
+        } elseif ($action === 'edit_pickup') {
+            // Append only. The household lock serializes revisions for eligible
+            // pairs; the composite primary key prevents duplicate revisions.
+            $next=(int)($current['revision'] ?? 0)+1;
+            if ($next < 1 || $next > 2147483647) return 'family_failed';
+            $fields+=array('revision'=>$next,'actor_user_id'=>(int)get_current_user_id(),'recorded_at'=>$now);
+            if (!surfside_kids_family_insert($t['pickup_events'],array('child_id'=>$child,'guardian_id'=>$person)+$fields,$marker)) return 'family_failed';
         } elseif ($action === 'edit_care') {
             $key=array('child_id'=>$person);
             $fields['updated_by_user_id']=(int)get_current_user_id();
