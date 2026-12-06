@@ -169,9 +169,9 @@ function surfside_kids_print_service_panel($notice = '') {
     $url = surfside_tools_staff_page_url('surfside-kids');
     ?>
     <section class="surfside-staff-panel" id="surfside-kids-print-service">
-        <h2>Mac print service</h2>
+        <h2>Print service pairing</h2>
         <p><strong>Credential:</strong> <?php echo $record ? 'Configured' : 'Not configured'; ?></p>
-        <p>Pairing and credential management. Live connection and printer status are shown in Printer health above. Physical test authorization is separate; this connection does not grant it.</p>
+        <p class="surfside-staff-muted">Manage the Mac&rsquo;s access to the configured printers.</p>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
         <?php if ($record) : ?>
             <p>Authorized printer IDs: <?php echo esc_html(implode(', ',$record['printers'])); ?></p>
@@ -184,7 +184,9 @@ function surfside_kids_print_service_panel($notice = '') {
         <?php if (surfside_kids_operational() && is_ssl()) :
             $printers = surfside_kids_equipment_rows('printers'); ?>
             <?php if ($printers) : ?>
-                <p>Generate a new 256-bit token locally on the Mac with <code>openssl rand -hex 32</code>. Store it securely on the Mac and paste it here once. Never put it in a URL, repository, or chat. Only a hash is saved on WordPress.</p>
+                <details class="surfside-kids-simulated" <?php if (!$record || $notice !== '') echo 'open'; ?>>
+                <summary><?php echo $record ? 'Replace pairing credential' : 'Configure pairing credential'; ?></summary>
+                <p>Generate a token on the Mac with <code>openssl rand -hex 32</code>. Store it securely and enter it here once. WordPress stores only its hash.</p>
                 <form method="post" action="<?php echo esc_url($url); ?>" autocomplete="off">
                     <?php wp_nonce_field('surfside_kids_configure_print_service','surfside_kids_service_nonce'); ?>
                     <input type="hidden" name="surfside_kids_action" value="configure_print_service">
@@ -194,9 +196,10 @@ function surfside_kids_print_service_panel($notice = '') {
                             <label><input type="checkbox" name="print_service_printers[]" value="<?php echo esc_attr($printer['slug']); ?>" <?php checked($record && in_array($printer['slug'],$record['printers'],true)); ?>> <?php echo esc_html($printer['name'].' ('.$printer['slug'].')'); ?></label>
                         <?php endforeach; ?>
                     </fieldset>
-                    <p class="surfside-staff-muted">Saving a new credential immediately replaces the previous one. No jobs or printer settings are changed.</p>
+                    <p class="surfside-staff-muted">Replacing the credential disconnects the old worker. Resolve active print jobs before replacing it.</p>
                     <button type="submit" class="surfside-staff-button-secondary"><?php echo $record ? 'Replace credential' : 'Configure credential'; ?></button>
                 </form>
+                </details>
             <?php else : ?><p>Register a printer before configuring the service.</p><?php endif; ?>
         <?php endif; ?>
     </section>
