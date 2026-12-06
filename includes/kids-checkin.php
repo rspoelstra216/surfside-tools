@@ -191,7 +191,9 @@ function surfside_kids_handle_foundation_action() {
     if ($action === 'manage_test_family') {
         $result = surfside_kids_handle_family_manage();
         $url = add_query_arg('family_id',$result['family_id'],surfside_kids_dashboard_url('families'));
-        wp_safe_redirect(add_query_arg('kids_result',$result['result'],$url),303);
+        $url=add_query_arg('kids_result',$result['result'],$url);
+        if ($result['child_focus']!=='') $url=add_query_arg('child_focus',$result['child_focus'],$url).'#kids-child-'.$result['child_focus'];
+        wp_safe_redirect($url,303);
         exit;
     }
     if ($action === 'create_test_family') {
