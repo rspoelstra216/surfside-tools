@@ -233,8 +233,11 @@ function surfside_kids_print_health_panel() {
         // Only escaped, same-origin, server-rendered fragments are inserted.
         // Never rebuild forms outside the history or interrupt focused controls.
         function replaceFragment(node, html) {
-            if (!node || typeof html !== 'string' || last.get(node) === html) return;
-            if (node.contains(document.activeElement)) return;
+            if (!node || typeof html !== 'string' || last.get(node) === html) return true;
+            var focused = node.contains(document.activeElement) ? document.activeElement : null;
+            if (focused && focused.closest('form')) return false;
+            var focusedDetail = focused && focused.closest('details[data-kids-disclosure]');
+            var focusKey = focusedDetail ? focusedDetail.dataset.kidsDisclosure : null;
             var opened = new Set(Array.from(node.querySelectorAll('details[open][data-kids-disclosure]')).map(function (d) { return d.dataset.kidsDisclosure; }));
             var template = document.createElement('template');
             template.innerHTML = html;
@@ -243,6 +246,11 @@ function surfside_kids_print_health_panel() {
             });
             node.replaceChildren(template.content);
             last.set(node,html);
+            if (focusKey) {
+                var replacement = Array.from(node.querySelectorAll('details[data-kids-disclosure]')).find(function(d){ return d.dataset.kidsDisclosure === focusKey; });
+                if (replacement) replacement.querySelector('summary').focus({preventScroll:true});
+            }
+            return true;
         }
         function unavailable(message) {
             last.delete(health);
@@ -271,8 +279,8 @@ function surfside_kids_print_health_panel() {
                 note.textContent = 'Updates automatically while this page is open.';
                 var qn = queueNote();
                 if (typeof result.data.queue_html === 'string') {
-                    replaceFragment(queue(),result.data.queue_html);
-                    if (qn) qn.textContent = 'Print history updates automatically.';
+                    var updated = replaceFragment(queue(),result.data.queue_html);
+                    if (qn) qn.textContent = updated ? 'Print history updates automatically.' : 'History changed; refresh resumes after leaving the selected control.';
                 } else if (qn) qn.textContent = 'Unable to refresh print history.';
             } catch (_) {
                 if (!document.hidden) unavailable('Unable to refresh. Reload if your staff session expired.');
