@@ -49,9 +49,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 3;
 expect(surfside_kids_operational(), false, 'schema v3 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 4;
 expect(surfside_kids_operational(), false, 'schema v4 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 6;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 5;
+expect(surfside_kids_operational(), false, 'schema v5 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 7;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 6;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -834,3 +836,69 @@ expect(str_contains($html,'type="submit" name="confirm_live_test" value="1"'),tr
 expect(str_contains($html,'type="checkbox"'),false,'no redundant confirmation checkbox');
 expect(str_contains($html,'queue_protocol_test'),false,'no simulated test action');
 echo "Simplified printing display checks passed.\n";
+
+
+// Family storage is additive, transactional and does not establish access rights.
+$family_tables=surfside_kids_family_table_names();
+expect(count($family_tables),6,'six independent family storage tables');
+expect(count(surfside_kids_table_names()),10,'retain all four prior tables');
+$family_sql=implode("\n",surfside_kids_family_schema_sql());
+expect(substr_count($family_sql,'ENGINE=InnoDB'),6,'transactional family storage');
+expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
+expect(str_contains($family_sql,'PRIMARY KEY  (family_id,guardian_id)'),true,'guardians may belong to multiple households');
+expect(str_contains($family_sql,'PRIMARY KEY  (child_id,guardian_id)'),true,'child-specific relationship uniqueness');
+expect(str_contains($family_sql,'UNIQUE KEY phone'),false,'shared phone numbers not treated as identity');
+expect(str_contains($family_sql,'UNIQUE KEY email'),false,'shared emails not treated as identity');
+foreach (array('can_pickup','can_checkin','can_manage','firebase_uid','password','restriction_notes') as $field) {
+    expect(str_contains($family_sql,$field),false,'membership schema grants no rights or stores credentials: '.$field);
+}
+expect(array_keys(surfside_kids_family_schema_columns()),array_keys($family_tables),'all family columns covered by schema verification');
+expect(array_keys(surfside_kids_family_primary_keys()),array_keys($family_tables),'all family primary keys covered by schema verification');
+class KidsFamilySchemaFixture {
+    public $prefix='fixture_';
+    public $last_error='';
+    public $bad_key=false;
+    public $bad_engine=false;
+    public $missing_column=false;
+    public function get_charset_collate() { return ''; }
+    public function get_col($sql,$index) {
+        foreach (surfside_kids_schema_sql() as $statement) {
+            if (!preg_match('/CREATE TABLE (\w+) \(/',$statement,$matches)) continue;
+            if ($sql !== 'SHOW COLUMNS FROM '.$matches[1]) continue;
+            preg_match_all('/^\s{12}([a-z_]+) (?:bigint|varchar|char|datetime|date|tinyint|smallint|int|text)\b/m',$statement,$columns);
+            $result=$columns[1];
+            if ($this->missing_column && str_ends_with($matches[1],'_children')) $result=array_values(array_diff($result,array('birth_date')));
+            return $result;
+        }
+        return array();
+    }
+    public function get_results($sql,$mode) {
+        foreach (surfside_kids_schema_sql() as $statement) {
+            preg_match('/CREATE TABLE (\w+) \(/',$statement,$matches);
+            if ($sql !== 'SHOW INDEX FROM '.$matches[1]) continue;
+            preg_match_all('/^\s+(PRIMARY KEY|UNIQUE KEY \w+)\s+\(([^)]+)\)/m',$statement,$keys,PREG_SET_ORDER);
+            $result=array();
+            foreach ($keys as $key) {
+                $name=$key[1]==='PRIMARY KEY' ? 'PRIMARY' : substr($key[1],11);
+                $columns=explode(',',$key[2]);
+                if ($this->bad_key && str_ends_with($matches[1],'_family_children') && $name==='PRIMARY') $columns=array('family_id');
+                foreach ($columns as $i=>$column) $result[]=array('Non_unique'=>0,'Key_name'=>$name,'Seq_in_index'=>$i+1,'Column_name'=>trim($column));
+            }
+            return $result;
+        }
+        return array();
+    }
+    public function prepare($sql,...$args) { return $args[0]; }
+    public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
+}
+$wpdb=new KidsFamilySchemaFixture();
+expect(surfside_kids_verify_schema(),true,'v6 verification accepts complete transactional schema');
+$wpdb->bad_key=true;
+expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
+$wpdb->bad_key=false;
+$wpdb->bad_engine=true;
+expect(surfside_kids_verify_schema(),false,'nontransactional family storage fails upgrade');
+$wpdb->bad_engine=false;
+$wpdb->missing_column=true;
+expect(surfside_kids_verify_schema(),false,'missing child column fails upgrade');
+echo "Family storage checks passed.\n";
