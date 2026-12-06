@@ -132,18 +132,31 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
         </div>
         <details class="surfside-kids-profile-edit"><summary>Add guardian</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'guardian',null,$groups); ?></details>
         <h3>Children</h3>
-        <?php if (count($profile['children'])>1) : ?>
-            <nav class="surfside-kids-child-nav" aria-label="Children in this family">
-                <?php foreach ($profile['children'] as $c) : ?><a href="#kids-child-<?php echo esc_attr($c['id']); ?>"><?php echo esc_html($c['preferred_name']!==''?$c['preferred_name']:$c['first_name']); ?></a><?php endforeach; ?>
-            </nav>
-        <?php endif; ?>
         <div class="surfside-kids-children-list">
             <?php foreach ($profile['children'] as $c) : ?>
-                <article id="kids-child-<?php echo esc_attr($c['id']); ?>" class="surfside-kids-person-card surfside-kids-child-profile">
-                    <h3 class="surfside-kids-child-name"><?php echo esc_html($c['first_name'].' '.$c['last_name']); ?></h3>
+                <?php
+                $active=array_filter($profile['safety']['events']['restriction'][$c['id']] ?? array(),static function($r){return in_array($r['state'],array('active','removal_requested'),true);});
+                $summary=array_filter(array(
+                    $c['preferred_name']!=='' && $c['preferred_name']!==$c['first_name']?$c['preferred_name']:'',
+                    $group_names[$c['preferred_group_id']] ?? '',
+                    $c['grade']
+                ));
+                $care_available=array_key_exists($c['id'],$profile['care']);
+                $has_allergy=$care_available && ($profile['care'][$c['id']]['allergy_status'] ?? '')==='reported';
+                ?>
+                <details id="kids-child-<?php echo esc_attr($c['id']); ?>" class="surfside-kids-person-card surfside-kids-child-profile" <?php if ($focus===$c['id']) echo 'open'; ?>>
+                    <summary class="surfside-kids-child-summary">
+                        <span class="surfside-kids-child-summary-info">
+                            <strong class="surfside-kids-child-name"><?php echo esc_html($c['first_name'].' '.$c['last_name']); ?></strong>
+                            <?php if ($summary) : ?><span class="surfside-kids-meta"><?php echo esc_html(implode(' · ',$summary)); ?></span><?php endif; ?>
+                            <?php if ($active) : ?><span class="surfside-kids-restriction-status"><strong>Active pickup restrictions</strong></span><?php endif; ?>
+                            <?php if ($has_allergy) : ?><span class="surfside-kids-restriction-status"><strong>Allergies reported</strong></span><?php endif; ?>
+                            <?php if (!$care_available) : ?><span class="surfside-kids-meta">Shared profile — safety information unavailable</span><?php endif; ?>
+                        </span>
+                        <span class="surfside-kids-child-chevron" aria-hidden="true"></span>
+                    </summary>
+                    <div class="surfside-kids-child-content">
                     <?php if ($focus===$c['id']) surfside_kids_family_management_notice($result); ?>
-                    <?php $active=array_filter($profile['safety']['events']['restriction'][$c['id']] ?? array(),static function($r){return in_array($r['state'],array('active','removal_requested'),true);}); ?>
-                    <?php if ($active) : ?><p class="surfside-kids-restriction-status" role="alert"><strong>Active pickup restrictions</strong></p><?php endif; ?>
                     <section class="surfside-kids-profile-section">
                     <h4>Child information</h4>
                     <?php if ($c['preferred_name'] !== '') : ?><p>Preferred name: <?php echo esc_html($c['preferred_name']); ?></p><?php endif; ?>
@@ -159,7 +172,8 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                     <?php surfside_kids_profile_relationship_forms($profile,$c); ?>
                     <?php surfside_kids_child_pickup_panel($profile,$c); ?>
                     <?php surfside_kids_child_safety_panel($profile,$c); ?>
-                </article>
+                    </div>
+                </details>
             <?php endforeach; ?>
         </div>
         <details class="surfside-kids-profile-edit"><summary>Add child</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'child',null,$groups); ?></details>
@@ -186,12 +200,24 @@ function surfside_kids_families_panel($result='') {
         .surfside-kids-pickup-person{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;border-bottom:1px solid #dce5ed;padding:8px 0}
         .surfside-kids-pickup-person form{margin:0}
         .surfside-kids-person-card{border:1px solid #dce5ed;border-radius:8px;padding:14px;overflow-wrap:anywhere}
-        .surfside-kids-children-list{display:grid;gap:20px;margin:14px 0}
-        .surfside-kids-child-profile{padding:clamp(14px,3vw,24px);scroll-margin-top:100px}
-        .surfside-kids-child-nav{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
-        .surfside-kids-child-nav a{border:1px solid #dce5ed;border-radius:6px;padding:8px 14px;text-decoration:none;color:#0b4f9c;font-weight:600}
-        .surfside-kids-child-profile .surfside-kids-child-name{font-size:1.35rem;line-height:1.3;margin:0 0 12px}
-        .surfside-kids-child-profile .surfside-kids-profile-section{border-top:1px solid #dce5ed;padding:14px 0 8px;margin:12px 0 0}
+        .surfside-kids-children-list{display:grid;gap:10px;margin:14px 0}
+        .surfside-kids-child-profile{padding:0;scroll-margin-top:100px}
+        .surfside-kids-child-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;padding:14px 16px}
+        .surfside-kids-child-summary::-webkit-details-marker{display:none}
+        .surfside-kids-child-summary::marker{content:''}
+        .surfside-kids-child-summary-info{display:grid;gap:4px;min-width:0}
+        .surfside-kids-child-chevron{flex:none;width:9px;height:9px;border-right:2px solid #0b4f9c;border-bottom:2px solid #0b4f9c;transform:rotate(45deg);margin:0 4px 4px}
+        .surfside-kids-child-profile[open]>.surfside-kids-child-summary .surfside-kids-child-chevron{transform:rotate(225deg);margin-bottom:0}
+        .surfside-kids-child-profile[open]>.surfside-kids-child-summary{border-bottom:1px solid #dce5ed}
+        .surfside-kids-child-content{padding:0 clamp(14px,3vw,24px) 14px}
+        .surfside-kids-child-content>.surfside-kids-profile-section:first-of-type{border-top:0;margin-top:0}
+        .surfside-kids-child-profile .surfside-kids-profile-edit{border-top:0;margin:6px 0;padding:4px 0}
+        .surfside-kids-child-profile .surfside-kids-profile-row{padding:8px 0}
+        .surfside-kids-consent-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0;font-weight:500}
+        .surfside-kids-consent-check input{flex:none;margin-top:4px}
+        .surfside-kids-consent-form .surfside-staff-button{display:block;margin:12px 0 0}
+        .surfside-kids-child-profile .surfside-kids-child-name{font-size:1.1rem;line-height:1.4;margin:0}
+        .surfside-kids-child-profile .surfside-kids-profile-section{border-top:1px solid #dce5ed;padding:12px 0 6px;margin:8px 0 0}
         .surfside-kids-child-profile .surfside-kids-profile-section h4{font-size:1.05rem;line-height:1.4;margin:0 0 10px;font-weight:700}
         .surfside-kids-child-profile .surfside-kids-profile-section p{margin:6px 0}
         .surfside-kids-profile-row{padding:10px 0;border-bottom:1px solid #dce5ed}
