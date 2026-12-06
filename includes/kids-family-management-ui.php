@@ -59,31 +59,60 @@ function surfside_kids_profile_person_form($family,$kind,$row,$groups) {
     <?php
 }
 
+function surfside_kids_profile_relationship_form($profile,$child,$guardian) {
+    $current=surfside_kids_family_relationship_row($profile,$guardian['id'],$child['id']);
+    $value=$current['relationship'] ?? '';
+    surfside_kids_family_edit_form_start('edit_relationship',$profile['family']['id'],$guardian['id'],$child['id'],$current); ?>
+    <div class="surfside-kids-family-fields">
+        <label>Relationship
+            <select name="profile[relationship]" required>
+                <option value="" <?php if ($value==='') echo 'selected'; ?>>Select relationship</option>
+                <?php if ($value !== '' && !in_array($value,surfside_kids_relationship_options(),true)) : ?>
+                    <option selected disabled><?php echo esc_html($value.' (previous value)'); ?></option>
+                <?php endif; ?>
+                <?php foreach (surfside_kids_relationship_options() as $choice) : ?>
+                    <option value="<?php echo esc_attr($choice); ?>" <?php if ($choice===$value) echo 'selected'; ?>><?php echo esc_html($choice); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+    </div>
+    <?php surfside_kids_profile_save_button('Save relationship'); ?>
+    <?php
+}
+
 function surfside_kids_profile_relationship_forms($profile,$child) {
-    $family=$profile['family']['id'];
+    if (!surfside_kids_family_access()) return;
     ?>
-    <details class="surfside-kids-profile-edit">
-        <summary>Guardian relationships</summary>
+    <section class="surfside-kids-profile-section">
+        <h4>Guardians</h4>
+        <?php if (!$profile['guardians']) : ?><p>No guardians listed.</p><?php endif; ?>
         <?php foreach ($profile['guardians'] as $guardian) :
-            $current=surfside_kids_family_relationship_row($profile,$guardian['id'],$child['id']);
-            $value=$current['relationship'] ?? '';
-            surfside_kids_family_edit_form_start('edit_relationship',$family,$guardian['id'],$child['id'],$current); ?>
-            <div class="surfside-kids-family-fields">
-                <label><?php echo esc_html($guardian['first_name'].' '.$guardian['last_name']); ?>
-                    <select name="profile[relationship]" required>
-                        <option value="" <?php if ($value==='') echo 'selected'; ?>>Select relationship</option>
-                        <?php if ($value !== '' && !in_array($value,surfside_kids_relationship_options(),true)) : ?>
-                            <option selected disabled><?php echo esc_html($value.' (previous value)'); ?></option>
-                        <?php endif; ?>
-                        <?php foreach (surfside_kids_relationship_options() as $choice) : ?>
-                            <option value="<?php echo esc_attr($choice); ?>" <?php if ($choice===$value) echo 'selected'; ?>><?php echo esc_html($choice); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
+            $id=$guardian['id']; $cid=$child['id'];
+            $current=surfside_kids_family_relationship_row($profile,$id,$cid);
+            $eligible=array_key_exists($cid,$profile['care']) && in_array($id,$profile['safety']['guardians'],true);
+            $restricted=$eligible && surfside_kids_safety_restricted($profile,$cid,$id);
+            $name=$guardian['first_name'].' '.$guardian['last_name'];
+            ?>
+            <div class="surfside-kids-profile-row">
+                <strong><?php echo esc_html($name); ?></strong>
+                <div class="surfside-kids-meta"><?php echo esc_html($current['relationship'] ?? 'Relationship not set'); ?></div>
+                <?php if (!$eligible) : ?><p class="surfside-kids-meta">Shared profile — editing unavailable.</p>
+                <?php else : ?>
+                    <p class="surfside-kids-meta"><?php
+                        $can_checkin=!$restricted && (surfside_kids_safety_event($profile,'guardian_checkin',$cid,$id)['state'] ?? '')==='granted';
+                        $can_manage=!$restricted && (surfside_kids_safety_event($profile,'guardian_manage',$cid,$id)['state'] ?? '')==='granted';
+                        echo esc_html(($can_checkin?'Can check in':'Cannot check in').' · '.($can_manage?'Can manage profile':'Cannot manage profile'));
+                    ?></p>
+                    <details class="surfside-kids-profile-edit">
+                        <summary>Edit <?php echo esc_html($guardian['first_name']); ?>’s relationship &amp; permissions</summary>
+                        <?php surfside_kids_profile_relationship_form($profile,$child,$guardian); ?>
+                        <?php surfside_kids_safety_toggle($profile,'guardian_checkin',$cid,$id,'Check-in permission'); ?>
+                        <?php surfside_kids_safety_toggle($profile,'guardian_manage',$cid,$id,'Manage child profile'); ?>
+                    </details>
+                <?php endif; ?>
             </div>
-            <?php surfside_kids_profile_save_button('Save relationship'); ?>
         <?php endforeach; ?>
-    </details>
+    </section>
     <?php
 }
 

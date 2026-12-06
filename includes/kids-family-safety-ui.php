@@ -7,7 +7,7 @@ function surfside_kids_safety_toggle($profile,$action,$child,$subject,$label) {
     $granted=($row['state'] ?? '')==='granted';
     ?>
     <div class="surfside-kids-pickup-person">
-        <div><strong><?php echo esc_html($label); ?></strong><div class="surfside-kids-meta"><?php echo $granted?'Granted':'Not granted'; ?></div></div>
+        <div><strong><?php echo esc_html($label); ?></strong><div class="surfside-kids-meta"><?php echo surfside_kids_safety_restricted($profile,$child,$subject)?'Restricted':($granted?'Granted':'Not granted'); ?></div></div>
         <?php if (!surfside_kids_safety_restricted($profile,$child,$subject) || $granted) :
             surfside_kids_family_edit_form_start($action,$profile['family']['id'],$subject,$child,$row); ?>
             <input type="hidden" name="profile[state]" value="<?php echo $granted?'revoked':'granted'; ?>">
@@ -30,17 +30,40 @@ function surfside_kids_safety_restriction_form($profile,$action,$child,$subject,
     <?php
 }
 
-function surfside_kids_safety_restriction_panel($profile,$child,$subject) {
+function surfside_kids_safety_new_person_form($profile,$child,$action) {
+    $restrict=$action==='add_restricted_person';
+    surfside_kids_family_edit_form_start($action,$profile['family']['id'],bin2hex(random_bytes(16)),$child,null); ?>
+    <div class="surfside-kids-family-fields">
+        <?php surfside_kids_profile_input('name','Full name',null,160,true); ?>
+        <?php surfside_kids_profile_input('phone','Phone (optional)',null,32,false,'tel'); ?>
+        <label>Relationship
+            <select name="profile[relationship]">
+                <option value="">Select relationship</option>
+                <?php foreach (surfside_kids_relationship_options() as $choice) : ?>
+                    <option value="<?php echo esc_attr($choice); ?>"><?php echo esc_html($choice); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <?php if ($restrict) : ?>
+            <label>Confidential safety notes <textarea name="profile[note]" maxlength="1500" rows="3" required></textarea></label>
+        <?php endif; ?>
+    </div>
+    <?php surfside_kids_profile_save_button($restrict?'Add restriction':'Add and authorize'); ?>
+    <?php
+}
+
+function surfside_kids_safety_restriction_panel($profile,$child,$subject,$person) {
     $row=surfside_kids_safety_event($profile,'restriction',$child,$subject);
-    $state=$row['state'] ?? '';
-    $active=surfside_kids_safety_restricted($profile,$child,$subject);
+    if (!surfside_kids_safety_restricted($profile,$child,$subject)) return;
+    $pending=$row['state']==='removal_requested';
     ?>
-    <details class="surfside-kids-profile-edit">
-        <summary><?php echo $active?'Pickup restriction — active':'Pickup restriction'; ?></summary>
-        <?php if ($active) : ?>
-            <p role="alert"><strong>Restricted — do not release.</strong></p>
+    <div class="surfside-kids-restricted-person">
+        <?php surfside_kids_pickup_person_identity($person); ?>
+        <p class="surfside-kids-restriction-status"><strong><?php echo $pending?'Removal pending — still restricted':'Restricted — do not release'; ?></strong></p>
+        <details class="surfside-kids-profile-edit">
+            <summary>Safety notes &amp; <?php echo $pending?'review removal':'request removal'; ?></summary>
             <p><?php echo esc_html($row['details']['note'] ?? ''); ?></p>
-            <?php if ($state==='removal_requested') : ?>
+            <?php if ($pending) : ?>
                 <p><strong>Removal requested:</strong> <?php echo esc_html($row['details']['request'] ?? ''); ?></p>
                 <?php surfside_kids_safety_restriction_form($profile,'approve_restriction_removal',$child,$subject,$row,'Approve removal','Approval reason'); ?>
                 <?php surfside_kids_safety_restriction_form($profile,'decline_restriction_removal',$child,$subject,$row,'Decline removal','Decline reason'); ?>
@@ -48,64 +71,64 @@ function surfside_kids_safety_restriction_panel($profile,$child,$subject) {
                 <?php if (!empty($row['details']['decision'])) : ?><p>Last decision: <?php echo esc_html($row['details']['decision']); ?></p><?php endif; ?>
                 <?php surfside_kids_safety_restriction_form($profile,'request_restriction_removal',$child,$subject,$row,'Request removal','Reason for request'); ?>
             <?php endif; ?>
-        <?php else : ?>
-            <?php if ($state==='removed') : ?><p>Restriction removed. Permissions must be granted again if appropriate.</p><?php endif; ?>
-            <?php surfside_kids_safety_restriction_form($profile,'restrict_pickup',$child,$subject,$row,'Add restriction','Confidential safety notes'); ?>
-        <?php endif; ?>
-    </details>
+        </details>
+    </div>
     <?php
 }
 
 function surfside_kids_child_safety_panel($profile,$child) {
-    if (!surfside_kids_family_access() || !array_key_exists($child['id'],$profile['care'])) return;
+    if (!surfside_kids_family_access()) return;
     $id=$child['id'];
-    $external=$profile['safety']['events']['person'][$id] ?? array();
-    $restricted=0;
-    foreach ($profile['safety']['events']['restriction'][$id] ?? array() as $row)
-        if (in_array($row['state'],array('active','removal_requested'),true)) $restricted++;
     ?>
-    <?php if ($restricted) : ?><p role="alert"><strong>Pickup restriction active (<?php echo esc_html((string)$restricted); ?>)</strong></p><?php endif; ?>
-    <details class="surfside-kids-profile-edit">
-        <summary>Guardian permissions &amp; safety</summary>
-        <?php foreach ($profile['guardians'] as $g) :
-            if (!in_array($g['id'],$profile['safety']['guardians'],true)) continue; ?>
-            <div class="surfside-kids-person-card">
-                <strong><?php echo esc_html($g['first_name'].' '.$g['last_name']); ?></strong>
-                <?php surfside_kids_safety_toggle($profile,'guardian_checkin',$id,$g['id'],'Check-in permission'); ?>
-                <?php surfside_kids_safety_toggle($profile,'guardian_manage',$id,$g['id'],'Manage child profile'); ?>
-                <?php surfside_kids_safety_restriction_panel($profile,$id,$g['id']); ?>
-            </div>
-        <?php endforeach; ?>
-    </details>
-    <details class="surfside-kids-profile-edit">
-        <summary>Additional pickup people (<?php echo esc_html((string)count($external)); ?>)</summary>
-        <?php foreach ($external as $subject=>$p) : ?>
-            <div class="surfside-kids-person-card">
-                <strong><?php echo esc_html($p['details']['name']); ?></strong>
-                <p><?php echo esc_html($p['details']['relationship']); ?> <?php echo esc_html($p['details']['phone']); ?></p>
-                <?php surfside_kids_safety_toggle($profile,'external_pickup',$id,$subject,'Pickup permission'); ?>
-                <?php surfside_kids_safety_restriction_panel($profile,$id,$subject); ?>
-            </div>
-        <?php endforeach; ?>
-        <details class="surfside-kids-profile-edit">
-            <summary>Add pickup or restricted person</summary>
-            <?php surfside_kids_family_edit_form_start('add_pickup_person',$profile['family']['id'],bin2hex(random_bytes(16)),$id,null); ?>
-            <div class="surfside-kids-family-fields">
-                <?php surfside_kids_profile_input('name','Full name',null,160,true); ?>
-                <?php surfside_kids_profile_input('phone','Phone',null,32,false,'tel'); ?>
-                <label>Relationship
-                    <select name="profile[relationship]">
-                        <option value="">Select relationship</option>
-                        <?php foreach (surfside_kids_relationship_options() as $choice) : ?>
-                            <option value="<?php echo esc_attr($choice); ?>"><?php echo esc_html($choice); ?></option>
+    <section class="surfside-kids-profile-section">
+        <h4>Pickup restrictions</h4>
+        <?php if (!array_key_exists($id,$profile['care'])) : ?>
+            <p class="surfside-kids-meta">Restriction settings unavailable for a shared household profile.</p>
+        <?php else :
+            $people=surfside_kids_profile_pickup_people($profile,$child);
+            $restricted=array_filter($people,static function($p){return $p['eligible'] && $p['restricted'];});
+            $available=array_filter($people,static function($p){return $p['eligible'] && !$p['restricted'];});
+            if ($restricted) : ?>
+                <p class="surfside-kids-restriction-status" role="alert"><strong>Pickup restriction active (<?php echo esc_html((string)count($restricted)); ?>)</strong></p>
+                <?php foreach ($restricted as $subject=>$person) surfside_kids_safety_restriction_panel($profile,$id,$subject,$person); ?>
+            <?php else : ?><p class="surfside-kids-meta">No active restrictions.</p><?php endif; ?>
+            <details class="surfside-kids-profile-edit">
+                <summary>+ Add restriction</summary>
+                <?php if ($available) : ?>
+                    <div class="surfside-kids-restriction-choice">
+                        <label class="surfside-kids-section-label">Choose an existing person
+                            <select class="surfside-kids-restriction-select">
+                                <option value="">Select person</option>
+                                <?php foreach ($available as $subject=>$person) : ?>
+                                    <option value="<?php echo esc_attr($subject); ?>"><?php echo esc_html($person['name']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <?php foreach ($available as $subject=>$person) : ?>
+                            <div class="surfside-kids-restriction-candidate" data-subject="<?php echo esc_attr($subject); ?>">
+                                <p><strong><?php echo esc_html($person['name']); ?></strong></p>
+                                <?php surfside_kids_safety_restriction_form($profile,'restrict_pickup',$id,$subject,surfside_kids_safety_event($profile,'restriction',$id,$subject),'Restrict this person','Confidential safety notes'); ?>
+                            </div>
                         <?php endforeach; ?>
-                    </select>
-                </label>
-            </div>
-            <?php surfside_kids_profile_save_button('Add person'); ?>
-        </details>
-        <p class="surfside-kids-meta">Adding a person does not grant permission. Use the existing record rather than creating duplicates.</p>
-    </details>
+                        <script>
+                        (function(){
+                            var root=document.currentScript.parentElement;
+                            var select=root.querySelector('select');
+                            var candidates=root.querySelectorAll('[data-subject]');
+                            function refresh(){
+                                candidates.forEach(function(p){p.hidden=p.dataset.subject!==select.value;});
+                            }
+                            select.addEventListener('change',refresh);
+                            refresh();
+                        }());
+                        </script>
+                    </div>
+                <?php endif; ?>
+                <p class="surfside-kids-section-label">Or add someone new</p>
+                <?php surfside_kids_safety_new_person_form($profile,$id,'add_restricted_person'); ?>
+            </details>
+        <?php endif; ?>
+    </section>
     <?php
 }
 
