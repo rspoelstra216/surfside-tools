@@ -1551,9 +1551,16 @@ $bad=$parent_raw;$bad['children'][0]['relationship']='Family friend';
 expect(surfside_kids_parent_registration_fields($bad),null,'pickup-only relationship cannot establish new parent account');
 $bad=$parent_raw;$bad['children'][]=array_replace($bad['children'][0],array('first_name'=>'Sibling','relationship'=>''));
 expect(surfside_kids_parent_registration_fields($bad),null,'every child requires an explicit parental relationship');
-class KidsParentFixture extends KidsFamilyRegistrationFixture {
+class KidsParentFixture extends KidsFamilyManagementFixture {
     public function get_row($query,$mode) {
         $sql=$query[0];$hash=$query[1][0];
+        if (str_starts_with($sql,'SELECT revision,state,details FROM')) {
+            $current=null;
+            foreach ($this->rows['fixture_surfside_kids_safety_events'] ?? array() as $e)
+                if ($e['family_id']===$hash && $e['subject_id']===$query[1][1] && $e['kind']==='sms' && $e['child_id']==='' &&
+                    (!$current || $e['revision']>$current['revision'])) $current=$e;
+            return $current;
+        }
         if (str_contains($sql,'fixture_surfside_kids_parent_accounts')) {
             foreach ($this->rows['fixture_surfside_kids_parent_accounts'] ?? array() as $a) {
                 if ($a['uid_hash']!==$hash) continue;
@@ -1585,7 +1592,12 @@ class KidsParentFixture extends KidsFamilyRegistrationFixture {
                 }
                 if (($latest['guardian_manage']['state'] ?? '')!=='granted' || in_array($latest['restriction']['state'] ?? '',array('active','removal_requested'),true)) continue;
                 foreach ($this->rows['fixture_surfside_kids_children'] as $c)
-                    if ($c['id']===$cid) $out[]=array_intersect_key($c,array_flip(array('id','first_name','last_name','preferred_name','birth_date','grade','preferred_group_id')));
+                    if ($c['id']===$cid) {
+                        $row=array_intersect_key($c,array_flip(array('id','first_name','last_name','preferred_name','birth_date','grade','preferred_group_id')));
+                        foreach ($this->rows['fixture_surfside_kids_child_care'] ?? array() as $care)
+                            if ($care['child_id']===$cid) $row+=array('care_child_id'=>$cid)+array_intersect_key($care,array_flip(array('allergy_status','allergies','medical_notes','care_instructions','emergency_name','emergency_phone','emergency_relationship')));
+                        $out[]=$row;
+                    }
             }
             return $out;
         }
@@ -1614,3 +1626,43 @@ expect(count(surfside_kids_parent_profile($hash_a)['children']),0,'restricted ch
 expect(count(surfside_kids_parent_profile($hash_b)['children']),1,'other family unaffected');
 expect($wpdb->rows['fixture_surfside_kids_family_audit'][0]['actor_firebase_hash'],$hash_a,'parent audit identity preserved');
 echo "Parent registration and scope fixture checks passed.\n";
+
+
+// Parent management keeps the same family lock, revisions and restriction scope.
+$cid=$b['children'][0]['id'];$account_b=surfside_kids_parent_account($hash_b);
+$care=array('allergy_status'=>'reported','allergies'=>'Synthetic allergy','medical_notes'=>'','care_instructions'=>'',
+    'emergency_name'=>'','emergency_phone'=>'','emergency_relationship'=>'');
+$edit=array('action'=>'edit_care','child_id'=>$cid,'revision'=>$b['children'][0]['care_revision'],'profile'=>$care);
+expect(is_wp_error(surfside_kids_parent_update($hash_a,$edit)),true,'other account cannot edit care');
+$before=$wpdb->rows;
+$wpdb->fail_table='fixture_surfside_kids_family_audit';
+expect(is_wp_error(surfside_kids_parent_update($hash_b,$edit)),true,'audit failure aborts care update');
+expect($wpdb->rows,$before,'parent update rollback');
+$wpdb->fail_table='';
+$updated=surfside_kids_parent_update($hash_b,$edit);
+expect($updated['children'][0]['care']['allergies'],'Synthetic allergy','parent care saved');
+expect(is_wp_error(surfside_kids_parent_update($hash_b,$edit)),true,'stale care update rejected');
+$clear=$edit;$clear['revision']=$updated['children'][0]['care_revision'];$clear['profile']['allergy_status']='none_reported';$clear['profile']['allergies']='';
+expect(is_wp_error(surfside_kids_parent_update($hash_b,$clear)),true,'explicit allergy clearance required');
+$clear['profile']['confirm_clear_allergies']=true;
+$updated=surfside_kids_parent_update($hash_b,$clear);
+expect($updated['children'][0]['care']['allergy_status'],'none_reported','confirmed allergy clearance');
+$child_edit=array('action'=>'edit_child','child_id'=>$cid,'revision'=>$updated['children'][0]['revision'],
+    'profile'=>array('first_name'=>'Must not change','preferred_name'=>'Nickname','birth_date'=>'2019-02-28','grade'=>'3','preferred_group_id'=>'1'));
+$updated=surfside_kids_parent_update($hash_b,$child_edit);
+expect($updated['children'][0]['first_name'],'Sample','legal identity cannot be modified through parent edit');
+expect($updated['children'][0]['preferred_name'],'Nickname','parent child profile updated');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$account_b['family_id'],'child_id'=>'','subject_id'=>$account_b['guardian_id'],
+    'kind'=>'sms','revision'=>1,'state'=>'granted','details'=>json_encode(array('phone'=>$updated['contact']['phone'],'version'=>surfside_kids_sms_version())));
+$contact_edit=array('action'=>'edit_contact','revision'=>$updated['contact_revision'],
+    'profile'=>array('phone'=>'555-0101','email'=>'updated@example.invalid'));
+$updated=surfside_kids_parent_update($hash_b,$contact_edit);
+expect($updated['contact']['phone'],'555-0101','own contact edited');
+$last_sms=end($wpdb->rows['fixture_surfside_kids_safety_events']);
+expect($last_sms['state'],'revoked','phone change revokes consent');
+expect($last_sms['actor_firebase_hash'],$hash_b,'consent revocation attributed to parent');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$account_b['family_id'],'child_id'=>$cid,'subject_id'=>$account_b['guardian_id'],
+    'kind'=>'restriction','revision'=>1,'state'=>'active');
+$child_edit['revision']=$updated['children'][0]['revision'];
+expect(is_wp_error(surfside_kids_parent_update($hash_b,$child_edit)),true,'restricted parent cannot edit child even with fresh revision');
+echo "Parent profile management fixture checks passed.\n";
