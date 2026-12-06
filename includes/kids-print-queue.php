@@ -134,69 +134,140 @@ function surfside_kids_print_queue_form_fields($action, $id) {
     <?php
 }
 
+/** Compact status labels; raw state and identifiers remain available in details. */
+function surfside_kids_print_job_display($job) {
+    $labels = array('queued'=>'Queued','claimed'=>'Claimed','sending'=>'Sending',
+        'submitted'=>'Submitted','completed'=>'Completed','simulated'=>'Simulated',
+        'uncertain'=>'Uncertain','cancelled'=>'Cancelled');
+    $kind = array('live_test'=>'Test print','protocol_test'=>'Simulated test','synthetic_test'=>'Development test');
+    return array('status'=>$labels[$job['state']] ?? 'Unknown',
+        'kind'=>$kind[$job['kind']] ?? 'Print job');
+}
+
+function surfside_kids_print_job_row($job,$names,$url) {
+    $display = surfside_kids_print_job_display($job);
+    $id = $job['job_id'];
+    $name = $names[$job['printer_slug']] ?? $job['printer_slug'];
+    ?>
+    <div class="surfside-kids-job">
+        <div class="surfside-kids-job-main">
+            <div>
+                <strong><?php echo esc_html($name); ?></strong>
+                <div class="surfside-kids-meta"><?php echo esc_html($display['kind'].' · '.surfside_kids_local_timestamp($job['created_at'])); ?></div>
+            </div>
+            <span class="surfside-kids-status" data-tone="<?php echo esc_attr(surfside_kids_status_tone($display['status'])); ?>"><?php echo esc_html($display['status']); ?></span>
+        </div>
+        <?php if ($job['state'] === 'uncertain') : ?>
+            <p role="alert">Inspect the printer and reconcile this job before creating another.</p>
+        <?php endif; ?>
+        <?php if ($job['kind'] === 'live_test' && surfside_kids_can_configure_module() && is_ssl() && in_array($job['state'],array('queued','claimed'),true)) : ?>
+            <form method="post" action="<?php echo esc_url($url); ?>">
+                <?php surfside_kids_print_queue_form_fields('cancel_live_test',$id); ?>
+                <button type="submit" class="surfside-staff-button-secondary">Cancel</button>
+            </form>
+        <?php elseif ((int)$job['dispatch_eligible'] === 0 && (($job['state'] === 'queued' && in_array($job['kind'],array('synthetic_test','protocol_test'),true)) || ($job['kind'] === 'protocol_test' && $job['state'] === 'claimed'))) : ?>
+            <form method="post" action="<?php echo esc_url($url); ?>">
+                <?php surfside_kids_print_queue_form_fields('cancel_test_print',$id); ?>
+                <button type="submit" class="surfside-staff-button-secondary">Cancel</button>
+            </form>
+        <?php endif; ?>
+        <details data-kids-disclosure="<?php echo esc_attr($id); ?>">
+            <summary>Details</summary>
+            <p>Job ID: <?php echo esc_html($id); ?></p>
+            <p>Printer ID: <?php echo esc_html($job['printer_slug']); ?></p>
+            <p>Profile: <?php echo esc_html($job['profile']); ?></p>
+            <p>Updated: <?php echo esc_html(surfside_kids_local_timestamp($job['updated_at'])); ?></p>
+            <p>Reason: <?php echo esc_html($job['reason']); ?></p>
+            <?php if ($job['state'] === 'completed' && $job['kind'] === 'live_test') : ?><p>Output verified by IPP.</p><?php endif; ?>
+        </details>
+    </div>
+    <?php
+}
+
+/** Render the same bounded history for the initial page and authenticated refresh. */
+function surfside_kids_print_history_html($jobs,$names) {
+    if (!surfside_kids_can_manage() || !is_array($jobs)) return null;
+    $url = surfside_kids_dashboard_url();
+    $active = array(); $history = array();
+    foreach ($jobs as $job) {
+        if ($job['active_printer_id'] !== null) $active[] = $job;
+        else $history[] = $job;
+    }
+    ob_start();
+    ?>
+    <h3>Active jobs</h3>
+    <?php if (!$active) : ?><p class="surfside-staff-muted">No pending print jobs.</p><?php endif; ?>
+    <?php foreach ($active as $job) surfside_kids_print_job_row($job,$names,$url); ?>
+    <h3>Recent history</h3>
+    <?php if (!$history) : ?><p class="surfside-staff-muted">No completed or cancelled tests yet.</p><?php endif; ?>
+    <?php foreach (array_slice($history,0,5) as $job) surfside_kids_print_job_row($job,$names,$url); ?>
+    <?php if (count($history) > 5) : ?>
+        <details class="surfside-kids-job-history" data-kids-disclosure="older-history">
+            <summary>Older jobs (<?php echo esc_html((string)(count($history)-5)); ?>)</summary>
+            <?php foreach (array_slice($history,5) as $job) surfside_kids_print_job_row($job,$names,$url); ?>
+        </details>
+    <?php endif; ?>
+    <?php
+    return ob_get_clean();
+}
+
+function surfside_kids_test_print_form($printers,$action,$label,$live=false) {
+    ?>
+    <form method="post" class="surfside-kids-test-form" action="<?php echo esc_url(surfside_kids_dashboard_url()); ?>">
+        <?php surfside_kids_print_queue_form_fields($action,bin2hex(random_bytes(16))); ?>
+        <label>Printer
+            <select name="print_printer_id" required>
+                <?php foreach ($printers as $printer) : ?>
+                    <option value="<?php echo esc_attr($printer['id']); ?>"><?php echo esc_html($printer['name']); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <?php if ($live) : ?>
+            <label class="surfside-kids-confirm"><input type="checkbox" name="confirm_live_test" value="1" required> Authorize test print</label>
+        <?php endif; ?>
+        <button type="submit" class="<?php echo $live ? 'surfside-staff-button' : 'surfside-staff-button-secondary'; ?>"><?php echo esc_html($label); ?></button>
+    </form>
+    <?php
+}
+
 function surfside_kids_print_queue_panel($notice = '') {
     if (!surfside_kids_can_manage()) return;
     $printers = surfside_kids_test_printers();
     $jobs = surfside_kids_recent_print_jobs();
-    $url = surfside_tools_staff_page_url('surfside-kids');
+    $all = surfside_kids_equipment_rows('printers');
+    $record = surfside_kids_print_service_credential();
+    $authorized = $record['printers'] ?? array();
+    $choices = array_values(array_filter($printers ?? array(),static function($row) use ($authorized) {
+        return in_array($row['slug'],$authorized,true);
+    }));
     ?>
     <section class="surfside-staff-panel" id="surfside-kids-print-queue">
         <h2>Print queue</h2>
-        <p>Protocol tests never consume paper. Physical test requests are separate and limited to a single synthetic label on the validated development printer. A compatible opt-in Mac worker is required; old workers cannot claim or print them.</p>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
-        <?php if ($printers === null || $jobs === null) : ?>
-            <p role="alert">Print queue could not be loaded. No changes are available.</p>
+        <?php if ($printers === null || $jobs === null || $all === null) : ?>
+            <p role="alert">Print queue could not be loaded. Reload this page before submitting a test.</p>
+        <?php elseif (!$choices) : ?>
+            <p class="surfside-staff-muted">No enabled, authorized development printer. <a href="<?php echo esc_url(surfside_kids_dashboard_url('settings')); ?>">Review settings</a>.</p>
         <?php else : ?>
-            <?php if (!$printers) : ?>
-                <p class="surfside-staff-muted">Enable a printer with the QL-1110NWB development profile to create a synthetic test request.</p>
+            <?php if (surfside_kids_can_configure_module() && is_ssl()) : ?>
+                <?php surfside_kids_test_print_form($choices,'queue_live_test','Test print',true); ?>
+                <details class="surfside-kids-simulated">
+                    <summary>Simulated test</summary>
+                    <?php surfside_kids_test_print_form($choices,'queue_protocol_test','Queue simulated test'); ?>
+                </details>
             <?php else : ?>
-                <form method="post" action="<?php echo esc_url($url); ?>">
-                    <?php surfside_kids_print_queue_form_fields('queue_protocol_test', bin2hex(random_bytes(16))); ?>
-                    <label>Test printer
-                        <select name="print_printer_id" required>
-                            <?php foreach ($printers as $printer) : ?>
-                                <option value="<?php echo esc_attr($printer['id']); ?>"><?php echo esc_html($printer['name'].' ('.$printer['slug'].')'); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </label>
-                    <button type="submit" class="surfside-staff-button-secondary">Queue protocol test (no paper)</button>
-                </form>
+                <?php surfside_kids_test_print_form($choices,'queue_protocol_test','Queue simulated test'); ?>
             <?php endif; ?>
-            <?php if ($printers && surfside_kids_can_configure_module() && is_ssl()) : ?>
-                <h3>Physical test — one label</h3>
-                <form method="post" action="<?php echo esc_url($url); ?>">
-                    <?php surfside_kids_print_queue_form_fields('queue_live_test', bin2hex(random_bytes(16))); ?>
-                    <label>Test printer <select name="print_printer_id" required>
-                        <?php foreach ($printers as $printer) : ?>
-                            <option value="<?php echo esc_attr($printer['id']); ?>"><?php echo esc_html($printer['name'].' ('.$printer['slug'].')'); ?></option>
-                        <?php endforeach; ?>
-                    </select></label>
-                    <label><input type="checkbox" name="confirm_live_test" value="1" required> I authorize printing one synthetic test label (uses paper).</label>
-                    <button type="submit" class="surfside-staff-button-secondary">Queue physical test</button>
-                </form>
-            <?php endif; ?>
-            <h3>Recent jobs</h3>
-            <p class="surfside-staff-muted">Pending requests first, followed by recent history (up to 150 requests). Timestamps are UTC. One pending test per printer. Physical jobs that may have reached the printer must be reconciled, not retried.</p>
-            <?php if (!$jobs) : ?><p>No print requests yet.</p><?php endif; ?>
-            <?php foreach ($jobs as $job) : ?>
-                <div style="border-top:1px solid #dce5ed;padding:12px 0">
-                    <p><strong><?php echo esc_html($job['printer_slug']); ?></strong> — <?php echo esc_html($job['kind'] === 'live_test' ? surfside_kids_live_test_status($job) : ($job['kind'] === 'protocol_test' ? ($job['state'] === 'simulated' ? 'Simulated result — no labels printed' : ucfirst($job['state']).' (protocol test)') : ($job['state'] === 'queued' && (int) $job['dispatch_eligible'] === 0 ? 'Queued (development only)' : ucfirst($job['state'])))); ?></p>
-                    <p class="surfside-staff-muted"><?php echo esc_html($job['created_at'].' UTC · '.$job['label_count'].' test label · ID '.$job['job_id']); ?></p>
-                    <?php if ($job['kind'] === 'live_test' && surfside_kids_can_configure_module() && is_ssl() && in_array($job['state'],array('queued','claimed'),true)) : ?>
-                        <form method="post" action="<?php echo esc_url($url); ?>">
-                            <?php surfside_kids_print_queue_form_fields('cancel_live_test', $job['job_id']); ?>
-                            <button type="submit" class="surfside-staff-button-secondary">Cancel before sending</button>
-                        </form>
-                    <?php endif; ?>
-                    <?php if ((int) $job['dispatch_eligible'] === 0 && (($job['state'] === 'queued' && in_array($job['kind'],array('synthetic_test','protocol_test'),true)) || ($job['kind'] === 'protocol_test' && $job['state'] === 'claimed'))) : ?>
-                        <form method="post" action="<?php echo esc_url($url); ?>">
-                            <?php surfside_kids_print_queue_form_fields('cancel_test_print', $job['job_id']); ?>
-                            <button type="submit" class="surfside-staff-button-secondary">Cancel non-printing test</button>
-                        </form>
-                    <?php endif; ?>
-                </div>
-            <?php endforeach; ?>
         <?php endif; ?>
+        <p class="surfside-kids-meta" data-queue-poll>Print history updates automatically.</p>
+        <div data-job-history>
+            <?php
+            if ($jobs !== null && $all !== null) {
+                // All dynamic fields in this trusted server-rendered fragment are escaped.
+                echo surfside_kids_print_history_html($jobs,array_column($all,'name','slug'));
+            } else { ?><p role="alert">Print history unavailable.</p><?php }
+            ?>
+        </div>
     </section>
     <?php
 }

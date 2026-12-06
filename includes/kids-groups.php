@@ -169,7 +169,7 @@ function surfside_kids_groups_panel($notice = '') {
     <section class="surfside-staff-panel" id="surfside-kids-groups">
         <h2>Ministry groups</h2>
         <?php if ($notice !== '') : ?><p role="status"><?php echo esc_html($notice); ?></p><?php endif; ?>
-        <p class="surfside-staff-muted">Configure attendance groups independently of public ministry listings. Age and grade guidance is informational. Changes do not activate live check-in, and service schedules will be managed separately.</p>
+        <p class="surfside-staff-muted">Configure ministry groups, eligibility guidance and pickup requirements.</p>
         <?php if ($rows === null) : ?>
             <p role="alert">Group configuration could not be loaded. No changes are available.</p>
         <?php else : ?>
@@ -193,7 +193,7 @@ function surfside_kids_groups_panel($notice = '') {
                     <?php surfside_kids_group_form(array()); ?>
                 </details>
             <?php endif; ?>
-            <p class="surfside-staff-muted">Disable groups rather than deleting them. Labels and pickup policies are configuration only until attendance workflows are implemented.</p>
+            <p class="surfside-staff-muted">Disable a group when it is no longer needed.</p>
         <?php endif; ?>
     </section>
     <?php

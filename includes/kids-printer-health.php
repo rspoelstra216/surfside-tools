@@ -110,6 +110,7 @@ function surfside_kids_print_health_status() {
     $labels = surfside_kids_health_blocker_labels();
     foreach ($printers as $printer) {
         $slug = $printer['slug'];
+        $diagnostics = array();
         $state = 'No recent health report';
         $details = array('Wait for the Mac to report this printer.');
         if (!(int)$printer['enabled']) {
@@ -122,7 +123,13 @@ function surfside_kids_print_health_status() {
             $health['printers'][$slug]['profile'] === $printer['profile']) {
             $observation = $health['printers'][$slug];
             $details = array();
-            foreach ($observation['blockers'] as $blocker) {
+            $diagnostics = array_values($observation['blockers']);
+            $secondary = array('non_normal_status','non_idle_phase','ipp_not_ready');
+            $specific = array_diff($diagnostics,$secondary);
+            // Generic state/phase reports often follow a concrete fault.
+            // Preserve all raw codes in diagnostics; never suppress an independent fault.
+            $primary = $specific ? $specific : $diagnostics;
+            foreach ($primary as $blocker) {
                 if (isset($labels[$blocker])) $details[] = $labels[$blocker];
             }
             switch ($observation['monitoring']) {
@@ -138,7 +145,7 @@ function surfside_kids_print_health_status() {
                     $state = 'Profile not validated'; $details = array('Hardware validation is required.'); break;
             }
         }
-        $rows[] = array('printer_id'=>$slug,'name'=>$printer['name'],'status'=>$state,'details'=>array_values(array_unique($details)));
+        $rows[] = array('printer_id'=>$slug,'name'=>$printer['name'],'status'=>$state,'details'=>array_values(array_unique($details)),'diagnostics'=>$diagnostics);
     }
     return array(
         'connection'=>!$record ? 'Not paired' : ($connected ? 'Heartbeat received recently' : ($last === null ? 'No heartbeat yet' : 'Heartbeat stale')),
@@ -156,26 +163,59 @@ function surfside_kids_print_health_ajax() {
     }
     $status = surfside_kids_print_health_status();
     if ($status === null) wp_send_json_error(array('message'=>'Printer status unavailable.'),503);
+    $status['health_html'] = surfside_kids_print_health_html($status);
+    $jobs = surfside_kids_recent_print_jobs();
+    $status['queue_html'] = surfside_kids_print_history_html($jobs,array_column($status['printers'],'name','printer_id'));
     wp_send_json_success($status);
 }
 add_action('wp_ajax_surfside_kids_print_health','surfside_kids_print_health_ajax');
+
+function surfside_kids_print_health_html($status) {
+    ob_start();
+    $connection = $status['connection'] ?? 'Status unavailable';
+    ?>
+    <div class="surfside-kids-health-top">
+        <strong>Mac print service</strong>
+        <span class="surfside-kids-status" data-tone="<?php echo esc_attr(surfside_kids_status_tone($connection)); ?>"><?php echo esc_html($connection === 'Heartbeat received recently' ? 'Connected' : $connection); ?></span>
+        <?php if (!empty($status['last_heartbeat'])) : ?>
+            <span class="surfside-kids-meta">Last heartbeat: <?php echo esc_html(surfside_kids_local_timestamp($status['last_heartbeat'])); ?></span>
+        <?php endif; ?>
+    </div>
+    <div class="surfside-kids-health-grid">
+        <?php foreach (($status['printers'] ?? array()) as $row) : ?>
+            <div class="surfside-kids-health-card">
+                <strong><?php echo esc_html($row['name']); ?></strong>
+                <span class="surfside-kids-status" data-tone="<?php echo esc_attr(surfside_kids_status_tone($row['status'])); ?>"><?php echo esc_html($row['status'] === 'Ready (observed)' ? 'Ready' : $row['status']); ?></span>
+                <?php if ($row['status'] !== 'Ready (observed)' && $row['status'] !== 'Disabled') : ?>
+                    <p><?php echo esc_html(implode(' ', $row['details'])); ?></p>
+                <?php endif; ?>
+                <details data-kids-disclosure="<?php echo esc_attr('printer-'.$row['printer_id']); ?>">
+                    <summary>Diagnostics</summary>
+                    <p>Printer ID: <?php echo esc_html($row['printer_id']); ?></p>
+                    <?php if (!empty($row['diagnostics'])) : ?>
+                        <?php foreach ($row['diagnostics'] as $code) : ?>
+                            <p><?php echo esc_html($code . ' — ' . (surfside_kids_health_blocker_labels()[$code] ?? 'Unknown status')); ?></p>
+                        <?php endforeach; ?>
+                    <?php else : ?>
+                        <p><?php echo esc_html(implode(' ', $row['details'])); ?></p>
+                    <?php endif; ?>
+                </details>
+            </div>
+        <?php endforeach; ?>
+        <?php if (empty($status['printers'])) : ?><p class="surfside-staff-muted">No printer status available.</p><?php endif; ?>
+    </div>
+    <?php
+    return ob_get_clean();
+}
 
 function surfside_kids_print_health_panel() {
     if (!surfside_kids_can_manage()) return;
     $status = surfside_kids_print_health_status();
     ?>
     <section class="surfside-staff-panel" id="surfside-kids-print-health">
-        <h2>Printer health</h2>
-        <p><strong>Mac connection:</strong> <span data-health-connection><?php echo esc_html($status['connection'] ?? 'Status unavailable'); ?></span></p>
-        <p class="surfside-staff-muted" data-health-heartbeat><?php echo esc_html($status['last_heartbeat'] ?? 'No recorded heartbeat'); ?></p>
-        <div data-health-printers>
-            <?php foreach (($status['printers'] ?? array()) as $row) : ?>
-                <p><strong><?php echo esc_html($row['name']); ?></strong> — <?php echo esc_html($row['status']); ?><br>
-                    <?php echo esc_html(implode(' ', $row['details'])); ?></p>
-            <?php endforeach; ?>
-        </div>
-        <p class="surfside-staff-muted" data-health-poll>Automatically refreshes every 10 seconds while this page is visible.</p>
-        <p class="surfside-staff-muted">Read-only observations. A ready snapshot does not authorize printing or confirm label output. A separate live-test authorization is required to send a label.</p>
+        <h2>Printer status</h2>
+        <div data-health-body><?php echo surfside_kids_print_health_html($status); ?></div>
+        <p class="surfside-kids-meta" data-health-poll>Updates automatically while this page is open.</p>
     </section>
     <script>
     (function () {
@@ -183,54 +223,82 @@ function surfside_kids_print_health_panel() {
         if (!panel) return;
         var endpoint = <?php echo wp_json_encode(admin_url('admin-ajax.php'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
         var nonce = <?php echo wp_json_encode(wp_create_nonce('surfside_kids_print_health')); ?>;
-        var connection = panel.querySelector('[data-health-connection]');
-        var heartbeat = panel.querySelector('[data-health-heartbeat]');
-        var printers = panel.querySelector('[data-health-printers]');
+        var health = panel.querySelector('[data-health-body]');
         var note = panel.querySelector('[data-health-poll]');
-        var active = false, timer;
-        function unavailable() {
-            connection.textContent = 'Status unavailable';
-            heartbeat.textContent = '';
-            printers.replaceChildren();
-            note.textContent = 'Unable to refresh printer status. Retrying; reload if your staff session expired.';
+        var active = false, timer, controller;
+        var refreshInterval = 3000;
+        var last = new WeakMap();
+        function queue() { return document.querySelector('#surfside-kids-print-queue [data-job-history]'); }
+        function queueNote() { return document.querySelector('#surfside-kids-print-queue [data-queue-poll]'); }
+        // Only escaped, same-origin, server-rendered fragments are inserted.
+        // Never rebuild forms outside the history or interrupt focused controls.
+        function replaceFragment(node, html) {
+            if (!node || typeof html !== 'string' || last.get(node) === html) return true;
+            var focused = node.contains(document.activeElement) ? document.activeElement : null;
+            if (focused && focused.closest('form')) return false;
+            var focusedDetail = focused && focused.closest('details[data-kids-disclosure]');
+            var focusKey = focusedDetail ? focusedDetail.dataset.kidsDisclosure : null;
+            var opened = new Set(Array.from(node.querySelectorAll('details[open][data-kids-disclosure]')).map(function (d) { return d.dataset.kidsDisclosure; }));
+            var template = document.createElement('template');
+            template.innerHTML = html;
+            template.content.querySelectorAll('details[data-kids-disclosure]').forEach(function (d) {
+                d.open = opened.has(d.dataset.kidsDisclosure);
+            });
+            node.replaceChildren(template.content);
+            last.set(node,html);
+            if (focusKey) {
+                var replacement = Array.from(node.querySelectorAll('details[data-kids-disclosure]')).find(function(d){ return d.dataset.kidsDisclosure === focusKey; });
+                if (replacement) replacement.querySelector('summary').focus({preventScroll:true});
+            }
+            return true;
+        }
+        function unavailable(message) {
+            last.delete(health);
+            health.textContent = 'Printer status unavailable.';
+            note.textContent = message;
+            var qn = queueNote();
+            if (qn) qn.textContent = 'Print history may be out of date.';
         }
         async function poll() {
             clearTimeout(timer);
             if (active || document.hidden) return;
             active = true;
-            var controller = new AbortController();
-            var timeout = setTimeout(function () { controller.abort(); }, 8000);
+            controller = new AbortController();
+            var timeout = setTimeout(function () { controller.abort(); },8000);
             try {
-                var response = await fetch(endpoint, {
-                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-                    redirect: 'error', signal: controller.signal,
-                    body: new URLSearchParams({action:'surfside_kids_print_health',nonce:nonce})
+                var response = await fetch(endpoint,{
+                    method:'POST',credentials:'same-origin',cache:'no-store',
+                    redirect:'error',signal:controller.signal,
+                    body:new URLSearchParams({action:'surfside_kids_print_health',nonce:nonce})
                 });
                 if (!response.ok) throw new Error('status');
                 var result = await response.json();
-                if (!result.success || !result.data || !Array.isArray(result.data.printers)) throw new Error('status');
-                connection.textContent = result.data.connection;
-                heartbeat.textContent = result.data.last_heartbeat || 'No recorded heartbeat';
-                printers.replaceChildren();
-                result.data.printers.forEach(function (row) {
-                    var p = document.createElement('p'), name = document.createElement('strong');
-                    name.textContent = row.name;
-                    p.append(name, document.createTextNode(' — ' + row.status), document.createElement('br'), document.createTextNode(row.details.join(' ')));
-                    printers.appendChild(p);
-                });
-                note.textContent = 'Automatically refreshes every 10 seconds while this page is visible.';
-            } catch (_) { unavailable(); }
-            finally {
-                clearTimeout(timeout); active = false;
-                if (!document.hidden) timer = setTimeout(poll,10000);
+                if (document.hidden) return;
+                if (!result.success || !result.data || typeof result.data.health_html !== 'string') throw new Error('status');
+                replaceFragment(health,result.data.health_html);
+                note.textContent = 'Updates automatically while this page is open.';
+                var qn = queueNote();
+                if (typeof result.data.queue_html === 'string') {
+                    var updated = replaceFragment(queue(),result.data.queue_html);
+                    if (qn) qn.textContent = updated ? 'Print history updates automatically.' : 'History changed; refresh resumes after leaving the selected control.';
+                } else if (qn) qn.textContent = 'Unable to refresh print history.';
+            } catch (_) {
+                if (!document.hidden) unavailable('Unable to refresh. Reload if your staff session expired.');
+            } finally {
+                clearTimeout(timeout); active = false; controller = null;
+                if (!document.hidden) timer = setTimeout(poll,refreshInterval);
             }
         }
-        document.addEventListener('visibilitychange', function () {
+        document.addEventListener('visibilitychange',function () {
             if (document.hidden) {
-                clearTimeout(timer); unavailable();
+                clearTimeout(timer);
+                if (controller) controller.abort();
+                unavailable('Updates paused while this page is hidden.');
             } else poll();
         });
-        poll();
+        // The next panel must exist before the first queue update.
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',poll,{once:true});
+        else poll();
     }());
     </script>
     <?php

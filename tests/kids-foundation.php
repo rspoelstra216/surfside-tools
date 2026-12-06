@@ -63,12 +63,17 @@ expect(surfside_tools_staff_has_permission('kids_landing'), true, 'volunteer ena
 expect(surfside_kids_can_operate(), true, 'volunteer operations');
 expect(surfside_kids_can_manage(), false, 'volunteer no management');
 expect(surfside_kids_can_configure_module(), false, 'volunteer cannot toggle');
+expect(surfside_kids_dashboard_view('settings'),'printing','volunteer cannot select settings view');
+expect(surfside_kids_dashboard_view('anything'),'printing','unknown view falls back safely');
 $role = 'kids-manager';
 expect(surfside_kids_can_manage(), true, 'manager enabled');
+expect(surfside_kids_dashboard_view('settings'),'settings','manager can select settings');
+expect(surfside_kids_dashboard_view(''),'printing','enabled workspace defaults to printing');
 expect(surfside_kids_can_operate(), true, 'manager inherits operations');
 expect(surfside_kids_can_configure_module(), false, 'manager cannot toggle');
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
 expect(surfside_kids_can_manage(), false, 'disabled manager operations denied');
+expect(surfside_kids_dashboard_view('printing'),'settings','disabled module shows setup');
 expect(surfside_kids_can_view_foundation(), true, 'manager may view setup status');
 $role = 'kids-volunteer';
 expect(surfside_kids_can_view_foundation(), false, 'disabled volunteer dashboard denied');
@@ -570,11 +575,15 @@ $status=surfside_kids_print_health_status();
 expect($status['printers'][0]['status'],'Ready (observed)','recent authenticated observation shown');
 expect($status['printers'][1]['status'],'Disabled','disabled configuration overrides health');
 expect($status['printers'][2]['status'],'Not authorized','unscoped printer not reported ready');
-$report['printers'][0]['blockers']=array('cover_open','no_media_detected');
+$report['printers'][0]['blockers']=array('cover_open','no_media_detected','ipp_not_ready','non_idle_phase');
 expect(surfside_kids_print_health_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($report)))['accepted'],true,'changed status immediately accepted');
 $status=surfside_kids_print_health_status();
 expect($status['printers'][0]['status'],'Not ready','blockers prevent ready');
 expect(in_array('Close the printer cover.',$status['printers'][0]['details'],true),true,'actionable cover message');
+expect(in_array('Load the correct label roll.',$status['printers'][0]['details'],true),true,'independent media fault remains visible');
+expect(in_array('Printer is not idle.',$status['printers'][0]['details'],true),false,'secondary symptom hidden from primary status');
+expect(in_array('non_idle_phase',$status['printers'][0]['diagnostics'],true),true,'secondary diagnosis preserved');
+expect(in_array('ipp_not_ready',$status['printers'][0]['diagnostics'],true),true,'raw IPP blocker preserved');
 $report['printers'][0]['monitoring']='unavailable';
 $report['printers'][0]['blockers']=array('snmp_unavailable');
 surfside_kids_print_health_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($report)));
@@ -776,3 +785,29 @@ $next_live=str_repeat('4',32);
 expect(surfside_kids_queue_test_print($next_live,1,'live_test'),'print_live_queued','fresh separate physical test allowed');
 expect(surfside_kids_cancel_live_test($next_live),'print_cancelled','queued physical test can be cancelled before sending');
 echo "Live test contract checks passed.\n";
+
+expect(surfside_kids_print_job_display(array('kind'=>'live_test','state'=>'completed')),array('status'=>'Completed','kind'=>'Test print'),'concise live completion');
+expect(surfside_kids_print_job_display(array('kind'=>'protocol_test','state'=>'simulated')),array('status'=>'Simulated','kind'=>'Simulated test'),'concise simulation');
+expect(surfside_kids_status_tone('Uncertain'),'bad','uncertain status remains prominent');
+expect(surfside_kids_status_tone('Ready (observed)'),'good','observed ready status');
+$role='kids-volunteer';
+expect(surfside_kids_print_history_html(array(),array()),null,'volunteer cannot retrieve print history fragment');
+$role='admin';
+function esc_html($value) { return htmlspecialchars((string)$value,ENT_QUOTES,'UTF-8'); }
+function esc_attr($value) { return esc_html($value); }
+function esc_url($value) { return esc_html($value); }
+function wp_create_nonce($action) { return 'valid:'.$action; }
+function wp_date($format,$stamp) { return gmdate($format,$stamp); }
+$fixture_job=array('job_id'=>str_repeat('a',32),'printer_slug'=>'kids-printer-1','profile'=>'ql1110-dk1247',
+    'kind'=>'live_test','state'=>'completed','dispatch_eligible'=>1,'active_printer_id'=>null,
+    'created_at'=>'2026-12-06 02:13:00','updated_at'=>'2026-12-06 02:13:49','reason'=>'ipp_verified_output');
+$html=surfside_kids_print_history_html(array($fixture_job),array('kids-printer-1'=>'<script>unsafe</script>'));
+expect(str_contains($html,'<script>'),false,'printer names escaped in history fragment');
+expect(str_contains($html,'&lt;script&gt;'),true,'printer name shown as text');
+expect(str_contains($html,'Completed'),true,'completed job rendered');
+expect(str_contains($html,'cancel_live_test'),false,'completed physical job cannot be cancelled');
+$fixture_job['state']='queued';
+$fixture_job['active_printer_id']=1;
+$html=surfside_kids_print_history_html(array($fixture_job),array());
+expect(str_contains($html,'cancel_live_test'),true,'queued physical job retains cancellation form');
+echo "Dashboard presentation checks passed.\n";
