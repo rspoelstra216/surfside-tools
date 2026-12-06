@@ -196,5 +196,6 @@ function surfside_kids_handle_family_manage() {
         wp_die('Invalid or expired profile request.','',array('response'=>403));
     }
     $raw=$_POST['profile'] ?? null;
-    return array('family_id'=>$family,'result'=>surfside_kids_family_manage($action,$family,$person,$child,$revision,is_array($raw)?wp_unslash($raw):null));
+    $focus=surfside_kids_family_id_valid($child) ? $child : (in_array($action,array('edit_child','add_child','edit_care'),true) && surfside_kids_family_id_valid($person) ? $person : '');
+    return array('family_id'=>$family,'child_focus'=>$focus,'result'=>surfside_kids_family_manage($action,$family,$person,$child,$revision,is_array($raw)?wp_unslash($raw):null));
 }
