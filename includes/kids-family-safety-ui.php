@@ -137,12 +137,14 @@ function surfside_kids_guardian_sms_panel($profile,$guardian) {
     $row=surfside_kids_safety_event($profile,'sms','',$guardian['id']);
     $granted=($row['state'] ?? '')==='granted' && ($row['details']['phone'] ?? null)===$guardian['phone'] &&
         ($row['details']['version'] ?? null)===surfside_kids_sms_version();
+    $previous=($row['state'] ?? '')==='granted' && !$granted;
     ?>
     <details class="surfside-kids-profile-edit">
-        <summary>Text message consent — <?php echo $granted?'Accepted':'Not accepted'; ?></summary>
+        <summary>Text message consent — <?php echo $granted?'Accepted':($previous?'Update needed':'Not accepted'); ?></summary>
         <?php if (!$granted && $guardian['phone']==='') : ?>
             <p>Add a phone number before recording consent.</p>
         <?php else :
+            if ($previous) : ?><p class="surfside-kids-meta">The consent wording has changed. Please confirm the updated wording.</p><?php endif;
             surfside_kids_family_edit_form_start('sms_consent',$profile['family']['id'],$guardian['id'],'',$row,'surfside-kids-consent-form'); ?>
             <input type="hidden" name="profile[state]" value="<?php echo $granted?'revoked':'granted'; ?>">
             <?php if ($granted) : ?>
@@ -156,6 +158,11 @@ function surfside_kids_guardian_sms_panel($profile,$guardian) {
                 <label class="surfside-kids-consent-check"><input type="checkbox" name="profile[attest]" value="1" required><span>I agree to receive text messages.</span></label>
             <?php endif; ?>
             <?php surfside_kids_profile_save_button($granted?'Withdraw consent':'Save consent'); ?>
+        <?php endif; ?>
+        <?php if ($previous) :
+            surfside_kids_family_edit_form_start('sms_consent',$profile['family']['id'],$guardian['id'],'',$row,'surfside-kids-consent-form'); ?>
+            <input type="hidden" name="profile[state]" value="revoked">
+            <?php surfside_kids_profile_save_button('Withdraw consent'); ?>
         <?php endif; ?>
     </details>
     <?php
