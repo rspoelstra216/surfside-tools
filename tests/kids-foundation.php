@@ -1504,3 +1504,17 @@ expect(str_contains($accepted_markup,'Consent accepted for'),true,'accepted stat
 expect(str_contains($accepted_markup,'Withdraw consent'),true,'withdrawal available');
 expect(str_contains($accepted_markup,'name="profile[attest]"'),false,'accepted state does not repeat acceptance checkbox');
 echo "Compact child and consent presentation checks passed.\n";
+
+
+// Narrowed children's ministry consent requires fresh acceptance.
+expect(surfside_kids_sms_version(),'kids-care-draft-v2','revised disclosure version');
+expect(str_contains(surfside_kids_sms_disclosure(),'check-in, pickup, and care'),true,'child-specific text scope');
+$previous_profile=$profile;
+$previous_profile['safety']['events']['sms'][''][$gid]['details']['version']='kids-operational-draft-v1';
+ob_start();
+surfside_kids_guardian_sms_panel($previous_profile,surfside_kids_family_edit_row($previous_profile,'guardians',$gid));
+$previous_markup=ob_get_clean();
+expect(str_contains($previous_markup,'Update needed'),true,'prior disclosure requires confirmation');
+expect(str_contains($previous_markup,'Withdraw consent'),true,'prior consent remains withdrawable');
+expect(str_contains($previous_markup,'I agree to receive text messages.'),true,'fresh acceptance required');
+echo "Children's ministry consent wording checks passed.\n";
