@@ -1539,11 +1539,18 @@ expect(surfside_kids_parent_test_allowed(array('sub'=>'parent-a','email_verified
 expect(surfside_kids_parent_test_allowed(array('sub'=>'parent-c','email_verified'=>true)),false,'other accounts denied');
 expect(surfside_kids_parent_test_allowed(array('sub'=>'parent-a','email_verified'=>false)),false,'unverified email denied');
 expect(surfside_kids_parent_uid_hash(array('sub'=>array('parent-a'))),null,'malformed subject rejected');
-$parent_raw=$raw_family+array('confirm_test_data'=>true,'confirm_authority'=>true);
+// Use an independent one-child sample: the earlier staff fixture was
+// expanded with a second child whose relationship is intentionally blank.
+$parent_raw=array('name'=>'Example parent family',
+    'guardian'=>array('first_name'=>'Sample','last_name'=>'Parent','phone'=>'555-0100','email'=>'parent@example.invalid'),
+    'children'=>array(array('first_name'=>'Sample','last_name'=>'Child','preferred_name'=>'','grade'=>'2','relationship'=>'Father','birth_date'=>'2019-02-28','preferred_group_id'=>'1')),
+    'confirm_test_data'=>true,'confirm_authority'=>true);
 expect(surfside_kids_parent_registration_fields($raw_family),null,'explicit attestations required');
 expect(surfside_kids_parent_registration_fields($parent_raw)!==null,true,'valid new family registration');
 $bad=$parent_raw;$bad['children'][0]['relationship']='Family friend';
 expect(surfside_kids_parent_registration_fields($bad),null,'pickup-only relationship cannot establish new parent account');
+$bad=$parent_raw;$bad['children'][]=array_replace($bad['children'][0],array('first_name'=>'Sibling','relationship'=>''));
+expect(surfside_kids_parent_registration_fields($bad),null,'every child requires an explicit parental relationship');
 class KidsParentFixture extends KidsFamilyRegistrationFixture {
     public function get_row($query,$mode) {
         $sql=$query[0];$hash=$query[1][0];
