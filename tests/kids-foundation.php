@@ -1050,7 +1050,7 @@ foreach (surfside_kids_relationship_options() as $relationship) {
 $choice=$raw_family;
 $choice['children'][0]['relationship']='';
 expect(surfside_kids_family_registration_fields($choice)['children'][0]['relationship'],'','optional relationship remains optional');
-foreach (array('Parent','Grandparent','Adoptive parent','Stepmother','Stepfather','Pickup approved','<b>Father</b>','father',array('Father')) as $invalid) {
+foreach (array('Parent','Grandmother','Grandfather','Foster parent','Aunt','Uncle','Adoptive parent','Stepmother','Stepfather','Pickup approved','<b>Father</b>','father',array('Father')) as $invalid) {
     $choice=$raw_family;
     $choice['children'][0]['relationship']=$invalid;
     expect(surfside_kids_family_registration_fields($choice),null,'reject unsupported relationship value');
@@ -1152,7 +1152,7 @@ try {
 } catch (RuntimeException $e) { expect($e->getMessage(),'403','edit requires bound nonce'); }
 echo "Family management checks passed.\n";
 
-expect(surfside_kids_relationship_options(),array('Mother','Father','Stepparent','Foster parent','Legal guardian','Grandmother','Grandfather','Sibling','Aunt','Uncle','Other relative','Family friend','Other'),'streamlined relationship choices');
+expect(surfside_kids_relationship_options(),array('Mother','Father','Stepparent','Legal guardian','Grandparent','Sibling','Other relative','Family friend','Other'),'compact relationship choices');
 $legacy_profile=surfside_kids_test_family_profile($family);
 $legacy_guardian=$legacy_profile['guardians'][0]['id'];
 $legacy_child=$legacy_profile['children'][0];
