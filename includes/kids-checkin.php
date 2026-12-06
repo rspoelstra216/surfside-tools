@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 11;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 12;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -145,6 +145,7 @@ function surfside_kids_verify_schema() {
         if (isset($family_keys[$key])) {
             if (($unique['PRIMARY'] ?? array()) !== $family_keys[$key]) return false;
             if ($key === 'parent_accounts' && ($unique['guardian_id'] ?? array()) !== array(1=>'guardian_id')) return false;
+            if ($key === 'parent_invites' && ($unique['token_hash'] ?? array()) !== array(1=>'token_hash')) return false;
             // Check transactional storage before registration writers are introduced.
             $engine = $wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',$table));
             if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB') !== 0) return false;
@@ -405,3 +406,5 @@ require_once __DIR__ . '/kids-parent-api.php';
 require_once __DIR__ . '/kids-parent-management.php';
 
 require_once __DIR__ . '/kids-parent-safety.php';
+
+require_once __DIR__ . '/kids-parent-invites.php';
