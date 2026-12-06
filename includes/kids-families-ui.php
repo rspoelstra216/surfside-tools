@@ -118,19 +118,19 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
             <div class="surfside-kids-family-fields"><?php surfside_kids_profile_input('name','Family name',$profile['family'],120,true); ?></div>
             <?php surfside_kids_profile_save_button(); ?>
         </details>
-        <h3>Guardians</h3>
+        <h3>Parents &amp; guardians</h3>
         <div class="surfside-kids-family-grid">
             <?php foreach ($profile['guardians'] as $g) : ?>
                 <div class="surfside-kids-person-card">
                     <strong><?php echo esc_html($g['first_name'].' '.$g['last_name']); ?></strong>
                     <?php if ($g['phone'] !== '') : ?><p><?php echo esc_html($g['phone']); ?></p><?php endif; ?>
                     <?php if ($g['email'] !== '') : ?><p><?php echo esc_html($g['email']); ?></p><?php endif; ?>
-                    <details class="surfside-kids-profile-edit"><summary>Edit guardian</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'guardian',$g,$groups); ?></details>
+                    <details class="surfside-kids-profile-edit"><summary>Edit contact information</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'guardian',$g,$groups); ?></details>
                     <?php surfside_kids_guardian_sms_panel($profile,$g); ?>
                 </div>
             <?php endforeach; ?>
         </div>
-        <details class="surfside-kids-profile-edit"><summary>Add guardian</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'guardian',null,$groups); ?></details>
+        <details class="surfside-kids-profile-edit"><summary>Add parent or guardian</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'guardian',null,$groups); ?></details>
         <h3>Children</h3>
         <div class="surfside-kids-children-list">
             <?php foreach ($profile['children'] as $c) : ?>
@@ -157,18 +157,18 @@ function surfside_kids_family_profile_html($profile,$groups,$result='') {
                     </summary>
                     <div class="surfside-kids-child-content">
                     <?php if ($focus===$c['id']) surfside_kids_family_management_notice($result); ?>
-                    <section class="surfside-kids-profile-section">
-                    <h4>Child information</h4>
+                    <details class="surfside-kids-profile-section">
+                    <summary>Child information</summary>
                     <?php if ($c['preferred_name'] !== '') : ?><p>Preferred name: <?php echo esc_html($c['preferred_name']); ?></p><?php endif; ?>
                     <p>Birthday: <?php echo esc_html(surfside_kids_profile_birth_date($c['birth_date'] ?? null)); ?></p>
                     <p>Grade: <?php echo esc_html($c['grade'] !== '' ? $c['grade'] : 'Not provided'); ?></p>
                     <p>Ministry: <?php echo esc_html($group_names[$c['preferred_group_id']] ?? 'Not assigned'); ?></p>
                     <details class="surfside-kids-profile-edit"><summary>Edit child</summary><?php surfside_kids_profile_person_form($profile['family']['id'],'child',$c,$groups); ?></details>
-                    </section>
-                    <section class="surfside-kids-profile-section">
-                    <h4>Health &amp; care</h4>
+                    </details>
+                    <details class="surfside-kids-profile-section">
+                    <summary>Health &amp; care</summary>
                     <?php surfside_kids_child_care_panel($profile,$c); ?>
-                    </section>
+                    </details>
                     <?php surfside_kids_profile_relationship_forms($profile,$c); ?>
                     <?php surfside_kids_child_pickup_panel($profile,$c); ?>
                     <?php surfside_kids_child_safety_panel($profile,$c); ?>
@@ -218,7 +218,8 @@ function surfside_kids_families_panel($result='') {
         .surfside-kids-consent-form .surfside-staff-button{display:block;margin:12px 0 0}
         .surfside-kids-child-profile .surfside-kids-child-name{font-size:1.1rem;line-height:1.4;margin:0}
         .surfside-kids-child-profile .surfside-kids-profile-section{border-top:1px solid #dce5ed;padding:12px 0 6px;margin:8px 0 0}
-        .surfside-kids-child-profile .surfside-kids-profile-section h4{font-size:1.05rem;line-height:1.4;margin:0 0 10px;font-weight:700}
+        .surfside-kids-child-profile .surfside-kids-profile-section>summary{font-size:1rem;line-height:1.4;font-weight:650;cursor:pointer;color:#0b4f9c;padding:4px 0}
+        .surfside-kids-child-profile .surfside-kids-profile-section[open]>summary{margin-bottom:10px}
         .surfside-kids-child-profile .surfside-kids-profile-section p{margin:6px 0}
         .surfside-kids-profile-row{padding:10px 0;border-bottom:1px solid #dce5ed}
         .surfside-kids-section-label{font-weight:600;display:block;margin:12px 0 8px}
