@@ -106,6 +106,7 @@ function surfside_kids_family_schema_sql() {
             revision bigint(20) unsigned NOT NULL,
             state varchar(16) NOT NULL,
             actor_user_id bigint(20) unsigned NOT NULL,
+            actor_firebase_hash char(64) DEFAULT NULL,
             recorded_at datetime NOT NULL,
             PRIMARY KEY  (child_id,guardian_id,revision),
             KEY guardian_id (guardian_id)
@@ -119,6 +120,7 @@ function surfside_kids_family_schema_sql() {
             state varchar(24) NOT NULL,
             details text NOT NULL,
             actor_user_id bigint(20) unsigned NOT NULL,
+            actor_firebase_hash char(64) DEFAULT NULL,
             recorded_at datetime NOT NULL,
             PRIMARY KEY  (family_id,child_id,subject_id,kind,revision),
             KEY subject_id (subject_id)
@@ -158,8 +160,8 @@ function surfside_kids_family_schema_columns() {
         'family_children'=>array('family_id','child_id','created_at'),
         'child_guardians'=>array('child_id','guardian_id','relationship','created_at','updated_at'),
         'child_care'=>array('child_id','allergy_status','allergies','medical_notes','care_instructions','emergency_name','emergency_phone','emergency_relationship','updated_by_user_id','created_at','updated_at'),
-        'pickup_events'=>array('child_id','guardian_id','revision','state','actor_user_id','recorded_at'),
-        'safety_events'=>array('family_id','child_id','subject_id','kind','revision','state','details','actor_user_id','recorded_at'),
+        'pickup_events'=>array('child_id','guardian_id','revision','state','actor_user_id','actor_firebase_hash','recorded_at'),
+        'safety_events'=>array('family_id','child_id','subject_id','kind','revision','state','details','actor_user_id','actor_firebase_hash','recorded_at'),
         'family_audit'=>array('id','family_id','action','subject_id','child_id','actor_user_id','actor_firebase_hash','recorded_at'),
         'parent_accounts'=>array('uid_hash','family_id','guardian_id','state','created_at'),
     );
