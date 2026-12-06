@@ -1,9 +1,9 @@
 <?php
-/** Test-only profile management. No pickup grants, linking, deletion or merging. */
+/** Test-only profile management. No account linking, deletion or merging. */
 if (!defined('ABSPATH')) { exit; }
 
 function surfside_kids_family_edit_actions() {
-    return array('rename_family','edit_guardian','edit_child','add_guardian','add_child','edit_relationship','edit_care','edit_pickup');
+    return array_merge(array('rename_family','edit_guardian','edit_child','add_guardian','add_child','edit_relationship','edit_care','edit_pickup'),surfside_kids_safety_actions());
 }
 
 function surfside_kids_family_edit_nonce_action($action,$family,$person,$child,$revision) {
@@ -72,6 +72,7 @@ function surfside_kids_family_edit_target($profile,$action,$person,$child) {
 
 function surfside_kids_family_manage($action,$family,$person,$child,$revision,$raw) {
     if (!surfside_kids_family_access()) return 'family_denied';
+    if (in_array($action,surfside_kids_safety_actions(),true)) return surfside_kids_safety_manage($action,$family,$person,$child,$revision,$raw);
     if (!in_array($action,surfside_kids_family_edit_actions(),true) || !surfside_kids_family_id_valid($family) ||
         !is_string($revision) || !preg_match('/\A[0-9a-f]{64}\z/',$revision) || !is_array($raw)) return 'family_invalid';
     if (($action === 'rename_family' ? $person !== '' : !surfside_kids_family_id_valid($person)) ||
@@ -135,6 +136,8 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
                 ((int)$group['enabled'] === 1 || (!$add && (string)$current['preferred_group_id'] === (string)$fields['preferred_group_id']))) $allowed=true;
             if (!$allowed) return 'family_invalid';
         }
+        if ($action === 'edit_pickup' && $fields['state']==='granted' && surfside_kids_safety_restricted($profile,$child,$person)) return 'family_invalid';
+        if ($action === 'edit_guardian' && !surfside_kids_sms_phone_change($profile,$family,$person,$fields['phone'],$marker)) return 'family_failed';
         if ($action === 'edit_pickup' && ($current['state'] ?? 'revoked') === $fields['state']) return 'family_saved';
         $now=gmdate('Y-m-d H:i:s');
         if ($add) {
@@ -165,10 +168,11 @@ function surfside_kids_family_manage($action,$family,$person,$child,$revision,$r
             $key=array('id'=>$action === 'rename_family' ? $family : $person);
             if (!surfside_kids_family_edit_update($table,$fields+array('updated_at'=>$now),$key,$marker)) return 'family_failed';
         }
-        if ($wpdb->query('COMMIT') === false) return 'family_failed';
+        $audit=surfside_kids_family_audit_append($family,$action,$person,$child,$marker);
+        if ($audit===null || $wpdb->query('COMMIT') === false) return 'family_failed';
         $transaction=false;
         $confirmed=surfside_kids_test_family_profile($family);
-        if ($confirmed === null || !surfside_kids_family_values_match(surfside_kids_family_edit_target($confirmed,$action,$person,$child),$fields)) return 'family_failed';
+        if (!surfside_kids_family_audit_confirm($family,$audit) || $confirmed === null || !surfside_kids_family_values_match(surfside_kids_family_edit_target($confirmed,$action,$person,$child),$fields)) return 'family_failed';
         return $add ? 'family_person_added' : 'family_saved';
     } finally {
         if ($transaction) $wpdb->query('ROLLBACK');
