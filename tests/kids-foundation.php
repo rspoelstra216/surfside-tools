@@ -5,6 +5,7 @@ define('ABSPATH', __DIR__ . '/');
 $options = array();
 $role = 'disabled';
 $logged_in = true;
+function wp_json_encode($data,$flags=0) { return json_encode($data,$flags); }
 function get_option($key, $default = false) {
     return $GLOBALS['options'][$key] ?? $default;
 }
@@ -46,9 +47,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 2;
 expect(surfside_kids_operational(), false, 'schema v2 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 3;
 expect(surfside_kids_operational(), false, 'schema v3 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 5;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 4;
+expect(surfside_kids_operational(), false, 'schema v4 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 6;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 5;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -93,7 +96,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -328,7 +331,7 @@ $wpdb = new KidsPrintQueueTestDatabase();
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '1';
 $role = 'kids-manager';
 $sql = implode("\n",surfside_kids_schema_sql());
-expect(str_contains($sql,'fixture_surfside_kids_print_jobs'),true,'v4 retains durable print queue');
+expect(str_contains($sql,'fixture_surfside_kids_print_jobs'),true,'v5 retains durable print queue');
 expect(str_contains($sql,'UNIQUE KEY active_printer_id (active_printer_id)'),true,'database enforces one pending job per printer');
 expect(str_contains($sql,'dispatch_eligible tinyint(1) unsigned NOT NULL DEFAULT 0'),true,'dispatch disabled by default');
 $wpdb->rows['printers'] = array(
@@ -697,3 +700,79 @@ expect($wpdb->jobs[$next_job]['active_printer_id'],null,'cancel releases simulat
 $bad=array_merge($next_claim,array('job_id'=>$next_job,'outcome'=>'simulated'));
 expect(surfside_kids_print_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($bad)))->data['status'],409,'cancelled old claim cannot report');
 echo "Surfside Kids foundation, groups, equipment, queue, machine authentication, printer health and claim protocol checks passed.\n";
+
+// Live tests use a separate contract and require explicit admin authorization.
+surfside_kids_register_live_print_routes();
+expect($routes['surfside/v1/kids-print-service/live-start']['permission_callback'],'surfside_kids_print_service_permission','live start authenticated');
+expect($routes['surfside/v1/kids-print-service/live-result']['methods'],'POST','live result requires POST');
+expect(str_contains(implode("\n",surfside_kids_schema_sql()),'live_evidence text'),true,'v5 evidence field');
+$live_id=str_repeat('2',32);
+$live_cid=str_repeat('3',32);
+$live_claim=array('protocol_version'=>1,'printer_id'=>'kids-printer-1','claim_id'=>$live_cid);
+$live_request=new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($live_claim));
+$role='kids-manager';
+expect(surfside_kids_queue_test_print($live_id,1,'live_test'),'denied','live test requires Tools Admin');
+$role='admin';
+$_POST=array('print_job_id'=>$live_id,'print_printer_id'=>'1','surfside_kids_print_nonce'=>'valid:surfside_kids_queue_live_test_'.$live_id);
+expect(surfside_kids_handle_print_queue_action('queue_live_test'),'print_invalid','live form requires explicit confirmation');
+$_POST['confirm_live_test']='1';
+expect(surfside_kids_handle_print_queue_action('queue_live_test'),'print_live_queued','confirmed live test queued');
+expect($wpdb->jobs[$live_id]['dispatch_eligible'],1,'only fresh live job eligible');
+expect(surfside_kids_print_claim_receive($live_request)['job'],null,'v1 protocol worker cannot claim live test');
+expect(surfside_kids_cancel_test_print($live_id),'print_invalid','legacy cancellation cannot cancel live work');
+expect(surfside_kids_live_claim_receive(new KidsHeartbeatRequest('',json_encode($live_claim)))->data['status'],401,'live claim requires token');
+$bad=$live_claim;
+$bad['printer_id']='kids-printer-2';
+expect(surfside_kids_live_claim_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($bad)))->data['status'],403,'live claim scoped');
+$claimed=surfside_kids_live_claim_receive($live_request);
+expect($claimed['job']['state'],'claimed','live claim persisted');
+expect($claimed['send_granted'],false,'claim not permission to send');
+expect(surfside_kids_live_claim_receive($live_request),$claimed,'live claim replay');
+$start=array_merge($live_claim,array('job_id'=>$live_id));
+$start_request=new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($start));
+expect(surfside_kids_live_start_receive($start_request)->data['status'],409,'no start without fresh health');
+surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$new_token));
+$ready=array('protocol_version'=>1,'printers'=>array(array('printer_id'=>'kids-printer-1','profile'=>'ql1110-dk1247','monitoring'=>'responding','blockers'=>array())));
+surfside_kids_print_health_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($ready)));
+$wpdb->jobs[$live_id]['created_at']=gmdate('Y-m-d H:i:s',time()-601);
+expect(surfside_kids_live_start_receive($start_request)->data['status'],409,'expired test cannot start');
+$wpdb->jobs[$live_id]['created_at']=gmdate('Y-m-d H:i:s');
+$wpdb->rows['printers'][1]['enabled']=0;
+expect(surfside_kids_live_start_receive($start_request)->data['status'],409,'disabled printer cannot start');
+$wpdb->rows['printers'][1]['enabled']=1;
+$grant=surfside_kids_live_start_receive($start_request);
+expect($grant['send_granted'],true,'one initial send grant');
+expect($grant['job']['state'],'sending','sending persisted before grant');
+expect(surfside_kids_live_start_receive($start_request)['send_granted'],false,'start replay cannot authorize second send');
+expect(surfside_kids_live_claim_receive($live_request)['send_granted'],false,'claim replay cannot authorize send');
+expect(surfside_kids_cancel_live_test($live_id),'print_invalid','sending job cannot be casually cancelled');
+$evidence=array('printer_uuid'=>'urn:uuid:00000000-0000-4000-8000-000000000001',
+    'ipp_job_id'=>42,'ipp_job_uuid'=>'urn:uuid:00000000-0000-4000-8000-000000000002',
+    'ipp_job_name'=>'surfside-'.$live_cid,'job_state'=>'processing','job_state_reasons'=>'none','impressions_completed'=>0);
+$result=array_merge($start,array('outcome'=>'submitted','evidence'=>$evidence));
+$submitted=surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($result)));
+expect($submitted['job']['state'],'submitted','IPP submission recorded');
+expect($wpdb->jobs[$live_id]['active_printer_id'],1,'submitted retains printer slot');
+$bad=$result;
+$bad['outcome']='completed';
+expect(surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($bad)))->data['status'],400,'processing is not completion');
+$uncertain=array_merge($start,array('outcome'=>'uncertain','evidence'=>null));
+expect(surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($uncertain)))['job']['state'],'uncertain','ambiguous outcome held');
+expect($wpdb->jobs[$live_id]['active_printer_id'],1,'uncertain retains slot');
+expect(surfside_kids_queue_test_print(str_repeat('4',32),1,'live_test'),'print_busy','no second job while uncertain');
+$evidence['job_state']='completed';
+$evidence['job_state_reasons']='job-completed-successfully';
+$evidence['impressions_completed']=1;
+$complete=array_merge($start,array('outcome'=>'completed','evidence'=>$evidence));
+$bad=$complete;
+$bad['evidence']['ipp_job_uuid']='urn:uuid:00000000-0000-4000-8000-000000000003';
+expect(surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($bad)))->data['status'],409,'IPP identity cannot change');
+$done=surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($complete)));
+expect($done['job']['state'],'completed','exact successful one-label evidence accepted');
+expect($wpdb->jobs[$live_id]['active_printer_id'],null,'verified completion releases slot');
+expect(surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$new_token,json_encode($complete))),$done,'completion replay idempotent');
+expect(surfside_kids_live_start_receive($start_request)['send_granted'],false,'completed job never grants send');
+$next_live=str_repeat('4',32);
+expect(surfside_kids_queue_test_print($next_live,1,'live_test'),'print_live_queued','fresh separate physical test allowed');
+expect(surfside_kids_cancel_live_test($next_live),'print_cancelled','queued physical test can be cancelled before sending');
+echo "Live test contract checks passed.\n";
