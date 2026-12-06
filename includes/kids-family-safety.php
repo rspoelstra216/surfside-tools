@@ -94,7 +94,7 @@ function surfside_kids_family_audit_list($family) {
     if (!surfside_kids_family_access() || !surfside_kids_family_id_valid($family)) return null;
     global $wpdb;
     $t=surfside_kids_family_table_names();
-    $rows=$wpdb->get_results($wpdb->prepare("SELECT a.id,a.action,a.subject_id,a.child_id,a.actor_user_id,a.recorded_at
+    $rows=$wpdb->get_results($wpdb->prepare("SELECT a.id,a.action,a.subject_id,a.child_id,a.actor_user_id,a.actor_firebase_hash,a.recorded_at
         FROM {$t['family_audit']} a INNER JOIN {$t['families']} f ON f.id=a.family_id AND f.is_test=1
         WHERE a.family_id=%s ORDER BY a.recorded_at DESC,a.id DESC LIMIT 50",$family),ARRAY_A);
     return $wpdb->last_error || !is_array($rows) ? null : $rows;
