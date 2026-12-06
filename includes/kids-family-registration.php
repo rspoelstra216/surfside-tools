@@ -24,46 +24,57 @@ function surfside_kids_relationship_options() {
         'Sibling','Aunt','Uncle','Other relative','Family friend','Other');
 }
 
-/** Accept one initial guardian and up to eight children, all newly created. */
-function surfside_kids_family_registration_fields($raw) {
-    if (!is_array($raw) || !isset($raw['name'],$raw['guardian'],$raw['children']) ||
-        !is_array($raw['guardian']) || !is_array($raw['children']) ||
-        count($raw['children']) < 1 || count($raw['children']) > 8) return null;
-    $name = surfside_kids_family_text($raw['name'],120,true);
-    $g = $raw['guardian'];
+function surfside_kids_guardian_fields($raw) {
+    if (!is_array($raw)) return null;
     $guardian = array();
     foreach (array('first_name'=>100,'last_name'=>100,'phone'=>32,'email'=>254) as $key=>$limit) {
-        $value = surfside_kids_family_text($g[$key] ?? null,$limit,in_array($key,array('first_name','last_name'),true));
+        $value = surfside_kids_family_text($raw[$key] ?? null,$limit,in_array($key,array('first_name','last_name'),true));
         if ($value === null) return null;
         $guardian[$key] = $value;
     }
-    if ($name === null || ($guardian['email'] !== '' && !is_email($guardian['email'])) ||
+    if (($guardian['email'] !== '' && !is_email($guardian['email'])) ||
         ($guardian['phone'] !== '' && !preg_match('/\A[0-9+(). xX-]{7,32}\z/',$guardian['phone']))) return null;
+    return $guardian;
+}
+
+function surfside_kids_child_fields($raw) {
+    if (!is_array($raw)) return null;
+    $fields = array();
+    foreach (array('first_name'=>100,'last_name'=>100,'preferred_name'=>100,'grade'=>32) as $key=>$limit) {
+        $value = surfside_kids_family_text($raw[$key] ?? null,$limit,in_array($key,array('first_name','last_name'),true));
+        if ($value === null) return null;
+        $fields[$key] = $value;
+    }
+    $birth = $raw['birth_date'] ?? null;
+    if (!is_string($birth)) return null;
+    if ($birth !== '' && (!preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/',$birth,$parts) ||
+        !checkdate((int)$parts[2],(int)$parts[3],(int)$parts[1]) ||
+        $birth < '1900-01-01' || $birth > gmdate('Y-m-d'))) return null;
+    $group = $raw['preferred_group_id'] ?? null;
+    if (!is_string($group)) return null;
+    $group_id = $group === '' ? null : surfside_kids_equipment_id($group);
+    if ($group !== '' && $group_id === null) return null;
+    $fields['birth_date'] = $birth === '' ? null : $birth;
+    $fields['preferred_group_id'] = $group_id;
+    return $fields;
+}
+
+function surfside_kids_relationship_valid($value) {
+    return is_string($value) && ($value === '' || in_array($value,surfside_kids_relationship_options(),true));
+}
+
+/** Accept one initial guardian and up to eight children, all newly created. */
+function surfside_kids_family_registration_fields($raw) {
+    if (!is_array($raw) || !isset($raw['name'],$raw['guardian'],$raw['children']) ||
+        !is_array($raw['children']) || count($raw['children']) < 1 || count($raw['children']) > 8) return null;
+    $name = surfside_kids_family_text($raw['name'],120,true);
+    $guardian = surfside_kids_guardian_fields($raw['guardian']);
+    if ($name === null || $guardian === null) return null;
     $children = array();
     foreach ($raw['children'] as $child) {
-        if (!is_array($child)) return null;
-        $fields = array();
-        foreach (array('first_name'=>100,'last_name'=>100,'preferred_name'=>100,'grade'=>32,'relationship'=>64) as $key=>$limit) {
-            $value = surfside_kids_family_text($child[$key] ?? null,$limit,in_array($key,array('first_name','last_name'),true));
-            if ($value === null) return null;
-            $fields[$key] = $value;
-        }
-        // Validate the actual submitted choice, not a sanitized approximation.
-        $relationship = $child['relationship'] ?? null;
-        if (!is_string($relationship) || ($relationship !== '' &&
-            !in_array($relationship,surfside_kids_relationship_options(),true))) return null;
-        $fields['relationship'] = $relationship;
-        $birth = $child['birth_date'] ?? null;
-        if (!is_string($birth)) return null;
-        if ($birth !== '' && (!preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/',$birth,$parts) ||
-            !checkdate((int)$parts[2],(int)$parts[3],(int)$parts[1]) ||
-            $birth < '1900-01-01' || $birth > gmdate('Y-m-d'))) return null;
-        $group = $child['preferred_group_id'] ?? null;
-        if (!is_string($group)) return null;
-        $group_id = $group === '' ? null : surfside_kids_equipment_id($group);
-        if ($group !== '' && $group_id === null) return null;
-        $fields['birth_date'] = $birth === '' ? null : $birth;
-        $fields['preferred_group_id'] = $group_id;
+        $fields = surfside_kids_child_fields($child);
+        if ($fields === null || !surfside_kids_relationship_valid($child['relationship'] ?? null)) return null;
+        $fields['relationship'] = $child['relationship'];
         $children[] = $fields;
     }
     return array('name'=>$name,'guardian'=>$guardian,'children'=>$children);
