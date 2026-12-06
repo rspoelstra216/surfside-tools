@@ -188,6 +188,12 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if ($action === 'manage_test_family') {
+        $result = surfside_kids_handle_family_manage();
+        $url = add_query_arg('family_id',$result['family_id'],surfside_kids_dashboard_url('families'));
+        wp_safe_redirect(add_query_arg('kids_result',$result['result'],$url),303);
+        exit;
+    }
     if ($action === 'create_test_family') {
         $result = surfside_kids_handle_family_create();
         wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('families')),303);
@@ -381,4 +387,6 @@ require_once __DIR__ . '/kids-live-print.php';
 require_once __DIR__ . '/kids-dashboard-ui.php';
 require_once __DIR__ . '/kids-family-schema.php';
 require_once __DIR__ . '/kids-family-registration.php';
+require_once __DIR__ . '/kids-family-management.php';
 require_once __DIR__ . '/kids-families-ui.php';
+require_once __DIR__ . '/kids-family-management-ui.php';
