@@ -1041,3 +1041,26 @@ expect(surfside_kids_handle_family_create(),'family_failed','another actor canno
 expect($wpdb->writes,$writes,'cross-actor replay does not mutate');
 expect(count(surfside_kids_test_family_list()),1,'admin can list test family');
 echo "Family registration checks passed.\n";
+
+foreach (surfside_kids_relationship_options() as $relationship) {
+    $choice=$raw_family;
+    $choice['children'][0]['relationship']=$relationship;
+    expect(surfside_kids_family_registration_fields($choice)['children'][0]['relationship'],$relationship,'valid descriptive relationship: '.$relationship);
+}
+$choice=$raw_family;
+$choice['children'][0]['relationship']='';
+expect(surfside_kids_family_registration_fields($choice)['children'][0]['relationship'],'','optional relationship remains optional');
+foreach (array('Pickup approved','<b>Father</b>','father',array('Father')) as $invalid) {
+    $choice=$raw_family;
+    $choice['children'][0]['relationship']=$invalid;
+    expect(surfside_kids_family_registration_fields($choice),null,'reject unsupported relationship value');
+}
+ob_start();
+surfside_kids_family_child_fields('0',array());
+surfside_kids_family_child_fields('__INDEX__',array());
+$html=ob_get_clean();
+expect(str_contains($html,'<select name="family[children][0][relationship]">'),true,'initial child relationship dropdown');
+expect(str_contains($html,'<select name="family[children][__INDEX__][relationship]">'),true,'additional child relationship dropdown');
+expect(str_contains($html,'<option value="Father">Father</option>'),true,'father choice available');
+expect(str_contains($html,'<option value="Other">Other</option>'),true,'other choice available');
+echo "Relationship dropdown checks passed.\n";

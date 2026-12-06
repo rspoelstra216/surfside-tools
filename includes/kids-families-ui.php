@@ -21,7 +21,14 @@ function surfside_kids_family_child_fields($index,$groups) {
                     <?php endforeach; ?>
                 </select>
             </label>
-            <label>Guardian's relationship to child <input name="<?php echo esc_attr($prefix.'[relationship]'); ?>" maxlength="64" placeholder="e.g. Parent"></label>
+            <label>Guardian's relationship to child
+                <select name="<?php echo esc_attr($prefix.'[relationship]'); ?>">
+                    <option value="">Select relationship</option>
+                    <?php foreach (surfside_kids_relationship_options() as $relationship) : ?>
+                        <option value="<?php echo esc_attr($relationship); ?>"><?php echo esc_html($relationship); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
         </div>
         <?php if ($index !== '0') : ?><button type="button" class="surfside-staff-button-secondary" data-remove-child>Remove child</button><?php endif; ?>
     </fieldset>
