@@ -494,4 +494,5 @@ require_once __DIR__ . '/kids-calendar-sessions.php';
 require_once __DIR__ . '/kids-attendance.php';
 require_once __DIR__ . '/kids-parent-checkin.php';
 require_once __DIR__ . '/kids-station-auth.php';
+require_once __DIR__ . '/kids-station-browser.php';
 require_once __DIR__ . '/kids-station-display.php';
