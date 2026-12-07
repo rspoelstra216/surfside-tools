@@ -848,6 +848,12 @@ foreach (array($dual_start_a,$dual_start_b) as $dual_start) {
     $dual_result=array_merge($dual_start,array('outcome'=>'completed','evidence'=>$dual_evidence));
     expect(surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($dual_result)))['job']['state'],'completed','each printer completes its own job');
 }
+// Render the actual dashboard panel with both scoped live profiles.
+ob_start();
+surfside_kids_print_queue_panel();
+$dual_html=ob_get_clean();
+expect(str_contains($dual_html,'<option value="1">Development</option>'),true,'dashboard offers development printer');
+expect(str_contains($dual_html,'<option value="2">Other</option>'),true,'dashboard offers candidate printer');
 // Restore fixture scope and profile for subsequent unrelated checks.
 $wpdb->rows['printers'][2]['profile']='ql1110-dk1247';
 expect(surfside_kids_set_print_service_credential($new_token,array('kids-printer-1')),'service_saved','restore fixture pairing');
