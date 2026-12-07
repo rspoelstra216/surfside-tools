@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 14;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 15;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -73,7 +73,7 @@ function surfside_kids_schema_sql() {
             sort_order int(11) NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug)
-        ) $collate;",
+        ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$tables['stations']} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             slug varchar(64) NOT NULL,
@@ -85,7 +85,7 @@ function surfside_kids_schema_sql() {
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug),
             UNIQUE KEY printer_id (printer_id)
-        ) $collate;",
+        ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$tables['printers']} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             slug varchar(64) NOT NULL,
@@ -130,6 +130,8 @@ function surfside_kids_schema_sql() {
             group_id bigint(20) unsigned NOT NULL,
             guardian_id char(32) NOT NULL,
             actor_firebase_hash char(64) NOT NULL,
+            station_id bigint(20) unsigned DEFAULT NULL,
+            guardian_tag_requested tinyint(1) unsigned NOT NULL DEFAULT 0,
             is_test tinyint(1) unsigned NOT NULL DEFAULT 1,
             requires_label tinyint(1) unsigned NOT NULL,
             requires_guardian_pickup tinyint(1) unsigned NOT NULL,
@@ -173,10 +175,13 @@ function surfside_kids_verify_schema() {
         'printers' => array('id','slug','name','location','profile','enabled'),
         'sessions' => array('id','occurrence_key','name','starts_at','opens_at','closes_at','group_ids','state','revision','created_by_user_id','updated_by_user_id','created_at','updated_at'),
         'session_claims' => array('session_id','family_id','security_code','is_test','created_at'),
-        'attendance' => array('session_id','child_id','family_id','group_id','guardian_id','actor_firebase_hash','is_test','requires_label','requires_guardian_pickup','state','checked_in_at'),
+        'attendance' => array('session_id','child_id','family_id','group_id','guardian_id','actor_firebase_hash','station_id','guardian_tag_requested','is_test','requires_label','requires_guardian_pickup','state','checked_in_at'),
         'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
     ), surfside_kids_family_schema_columns());
     $family_keys = surfside_kids_family_primary_keys();
+    // The completion transaction locks the current station credential option row.
+    $engine=$wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',$wpdb->options));
+    if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB')!==0) return false;
     foreach (surfside_kids_table_names() as $key => $table) {
         // Table names are constructed exclusively from WordPress's trusted prefix.
         $columns = $wpdb->get_col("SHOW COLUMNS FROM $table", 0);
@@ -215,6 +220,10 @@ function surfside_kids_verify_schema() {
                 ($unique['active_printer_id'] ?? array()) !== array(1 => 'active_printer_id') ||
                 ($unique['claim_id'] ?? array()) !== array(1 => 'claim_id')) return false;
             continue;
+        }
+        if (in_array($key,array('groups','stations'),true)) {
+            $engine=$wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',$table));
+            if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB')!==0) return false;
         }
         if (($unique['PRIMARY'] ?? array()) !== array(1 => 'id') ||
             ($unique['slug'] ?? array()) !== array(1 => 'slug') ||
@@ -496,3 +505,4 @@ require_once __DIR__ . '/kids-parent-checkin.php';
 require_once __DIR__ . '/kids-station-auth.php';
 require_once __DIR__ . '/kids-station-browser.php';
 require_once __DIR__ . '/kids-station-display.php';
+require_once __DIR__ . '/kids-checkin-completion.php';
