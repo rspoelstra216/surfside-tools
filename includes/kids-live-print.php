@@ -1,5 +1,5 @@
 <?php
-/** Explicit one-label development hardware test. Separate from protocol-only claims. */
+/** Explicit synthetic hardware tests. Separate from protocol-only claims. */
 if (!defined('ABSPATH')) { exit; }
 
 const SURFSIDE_KIDS_LIVE_CLAIM_ROUTE = '/surfside/v1/kids-print-service/live-claim';
@@ -10,10 +10,14 @@ function surfside_kids_live_profile_supported($profile) {
     return in_array($profile,array('ql1110-dk1247','ql820nwbc-dk1234'),true);
 }
 
+function surfside_kids_live_count_supported($count) {
+    return is_int($count) && $count >= 1 && $count <= 3;
+}
+
 function surfside_kids_live_test_status($row) {
     $labels = array('queued'=>'Queued — physical test','claimed'=>'Claimed — awaiting preflight',
         'sending'=>'Sending authorized — output not verified','submitted'=>'Submitted — awaiting IPP verification',
-        'uncertain'=>'Uncertain — inspect printer; do not retry','completed'=>'Completed — IPP verified one label',
+        'uncertain'=>'Uncertain — inspect printer; do not retry','completed'=>'Completed — IPP verified requested labels',
         'cancelled'=>'Cancelled before sending');
     return $labels[$row['state']] ?? 'Unknown physical test state';
 }
@@ -36,7 +40,7 @@ function surfside_kids_cancel_live_test($id) {
 
 function surfside_kids_live_owned($row,$body,$record) {
     return is_array($row) && $row['kind'] === 'live_test' && (int)$row['dispatch_eligible'] === 1 &&
-        (int)$row['label_count'] === 1 && surfside_kids_live_profile_supported($row['profile']) &&
+        surfside_kids_live_count_supported((int)$row['label_count']) && surfside_kids_live_profile_supported($row['profile']) &&
         $row['printer_slug'] === $body['printer_id'] && ($row['claim_id'] ?? null) === $body['claim_id'] &&
         ($row['claim_generation'] ?? null) === $record['generation'];
 }
@@ -44,7 +48,7 @@ function surfside_kids_live_owned($row,$body,$record) {
 function surfside_kids_live_response($row=null,$send_granted=false) {
     $job = $row === null ? null : array(
         'job_id'=>$row['job_id'],'claim_id'=>$row['claim_id'],'printer_id'=>$row['printer_slug'],
-        'profile'=>$row['profile'],'kind'=>'live_test','label_count'=>1,'state'=>$row['state'],
+        'profile'=>$row['profile'],'kind'=>'live_test','label_count'=>(int)$row['label_count'],'state'=>$row['state'],
         'dispatch_eligible'=>true,
         'evidence'=>isset($row['live_evidence']) ? json_decode($row['live_evidence'],true) : null,
     );
@@ -79,7 +83,7 @@ function surfside_kids_live_claim_receive($request) {
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Queue lookup unavailable.');
     if (!$row || $row['kind'] !== 'live_test' || (int)$row['dispatch_eligible'] !== 1) return surfside_kids_live_response();
     if ($row['state'] !== 'queued' || ($row['claim_id'] ?? null) !== null ||
-        $row['profile'] !== $printer['profile'] || (int)$row['label_count'] !== 1) {
+        $row['profile'] !== $printer['profile'] || !surfside_kids_live_count_supported((int)$row['label_count'])) {
         return surfside_kids_live_owned($row,$body,$record) ?
             surfside_kids_live_response($row) : surfside_kids_claim_error(409,'Pending physical claim or configuration conflict.');
     }
@@ -87,8 +91,8 @@ function surfside_kids_live_claim_receive($request) {
         'state'=>'claimed','claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],
         'reason'=>'live_claimed','updated_at'=>gmdate('Y-m-d H:i:s'),
     ),array('job_id'=>$row['job_id'],'state'=>'queued','kind'=>'live_test','dispatch_eligible'=>1,
-        'claim_id'=>null,'active_printer_id'=>(int)$row['printer_id'],'profile'=>$printer['profile']),
-    array('%s','%s','%s','%s','%s'),array('%s','%s','%s','%d','%s','%d','%s'));
+        'claim_id'=>null,'active_printer_id'=>(int)$row['printer_id'],'profile'=>$printer['profile'],'label_count'=>(int)$row['label_count']),
+    array('%s','%s','%s','%s','%s'),array('%s','%s','%s','%d','%s','%d','%s','%d'));
     $prior = surfside_kids_claim_read('claim_id',$body['claim_id']);
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Claim verification unavailable.');
     if (surfside_kids_live_owned($prior,$body,$record)) return surfside_kids_live_response($prior);
@@ -134,8 +138,8 @@ function surfside_kids_live_start_receive($request) {
     $changed = $wpdb->update(surfside_kids_table_names()['print_jobs'],array(
         'state'=>'sending','reason'=>'live_send_granted','updated_at'=>gmdate('Y-m-d H:i:s'),
     ),array('job_id'=>$body['job_id'],'state'=>'claimed','kind'=>'live_test','dispatch_eligible'=>1,
-        'claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],'active_printer_id'=>(int)$row['printer_id'],'profile'=>$printer['profile']),
-    array('%s','%s','%s'),array('%s','%s','%s','%d','%s','%s','%d','%s'));
+        'claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],'active_printer_id'=>(int)$row['printer_id'],'profile'=>$printer['profile'],'label_count'=>(int)$row['label_count']),
+    array('%s','%s','%s'),array('%s','%s','%s','%d','%s','%s','%d','%s','%d'));
     $row = surfside_kids_claim_read('job_id',$body['job_id']);
     if ($wpdb->last_error || $changed === false) return surfside_kids_claim_error(503,'Start authorization could not be confirmed; do not send.');
     if (!surfside_kids_live_owned($row,$body,$record)) return surfside_kids_claim_error(409,'Claim changed; do not send.');
@@ -147,7 +151,8 @@ function surfside_kids_live_uuid($value) {
 }
 
 /** Structured authenticated agent evidence, not an independent printer query by WordPress. */
-function surfside_kids_live_evidence($evidence,$claim_id,$outcome) {
+function surfside_kids_live_evidence($evidence,$claim_id,$outcome,$label_count=1) {
+    if (!surfside_kids_live_count_supported($label_count)) return null;
     if ($outcome === 'uncertain') return $evidence === null ? array() : null;
     $keys = array('printer_uuid','ipp_job_id','ipp_job_uuid','ipp_job_name','job_state','job_state_reasons','impressions_completed');
     if (!is_array($evidence) || count($evidence) !== count($keys) || array_diff($keys,array_keys($evidence)) ||
@@ -156,12 +161,12 @@ function surfside_kids_live_evidence($evidence,$claim_id,$outcome) {
         $evidence['ipp_job_name'] !== 'surfside-'.$claim_id) return null;
     if ($outcome === 'completed') {
         if ($evidence['job_state'] !== 'completed' || $evidence['job_state_reasons'] !== 'job-completed-successfully' ||
-            $evidence['impressions_completed'] !== 1) return null;
+            $evidence['impressions_completed'] !== $label_count) return null;
     } elseif ($outcome === 'submitted') {
         if (!in_array($evidence['job_state'],array('pending','pending-held','processing','processing-stopped'),true) ||
             !is_string($evidence['job_state_reasons']) || !preg_match('/\A[a-z0-9-]+(?:,[a-z0-9-]+)*\z/',$evidence['job_state_reasons']) ||
             strlen($evidence['job_state_reasons']) > 255 ||
-            !in_array($evidence['impressions_completed'],array(null,0,1),true)) return null;
+            ($evidence['impressions_completed'] !== null && (!is_int($evidence['impressions_completed']) || $evidence['impressions_completed'] < 0 || $evidence['impressions_completed'] > $label_count))) return null;
     } else return null;
     $ordered = array();
     foreach ($keys as $key) $ordered[$key] = $evidence[$key];
@@ -176,11 +181,11 @@ function surfside_kids_live_result_receive($request) {
     if (!$body || !surfside_kids_print_job_id_valid($body['job_id']) ||
         !in_array($body['outcome'],array('submitted','completed','uncertain'),true)) return surfside_kids_claim_error(400,'Invalid live result.');
     if (!in_array($body['printer_id'],$record['printers'],true)) return surfside_kids_claim_error(403,'Printer outside credential scope.');
-    $evidence = surfside_kids_live_evidence($body['evidence'],$body['claim_id'],$body['outcome']);
-    if ($evidence === null) return surfside_kids_claim_error(400,'Invalid IPP evidence.');
     $row = surfside_kids_claim_read('job_id',$body['job_id']);
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Result lookup unavailable.');
     if (!surfside_kids_live_owned($row,$body,$record)) return surfside_kids_claim_error(409,'Claim identity conflict.');
+    $evidence = surfside_kids_live_evidence($body['evidence'],$body['claim_id'],$body['outcome'],(int)$row['label_count']);
+    if ($evidence === null) return surfside_kids_claim_error(400,'Invalid IPP evidence.');
     $target = $body['outcome'];
     $previous = isset($row['live_evidence']) ? json_decode($row['live_evidence'],true) : null;
     if ($target !== 'uncertain' && is_array($previous)) {
@@ -204,8 +209,8 @@ function surfside_kids_live_result_receive($request) {
         'live_evidence'=>$encoded,'reason'=>$target === 'completed' ? 'ipp_verified_output' : 'live_'.$target,
         'updated_at'=>gmdate('Y-m-d H:i:s'),
     ),array('job_id'=>$body['job_id'],'state'=>$row['state'],'kind'=>'live_test','dispatch_eligible'=>1,
-        'claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],'live_evidence'=>$row['live_evidence'] ?? null),
-    array('%s','%d','%s','%s','%s'),array('%s','%s','%s','%d','%s','%s','%s'));
+        'claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],'live_evidence'=>$row['live_evidence'] ?? null,'label_count'=>(int)$row['label_count']),
+    array('%s','%d','%s','%s','%s'),array('%s','%s','%s','%d','%s','%s','%s','%d'));
     $row = surfside_kids_claim_read('job_id',$body['job_id']);
     if ($wpdb->last_error || $changed === false) return surfside_kids_claim_error(503,'Result verification unavailable.');
     if (surfside_kids_live_owned($row,$body,$record) && $row['state'] === $target &&
