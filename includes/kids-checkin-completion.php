@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) { exit; }
  * attendance transaction. Lock the canonical Kids credential row for revocation checks.
  * Schema v16 explicitly verifies InnoDB for these locks.
  */
-function surfside_kids_completion_station($token,$marker) {
+function surfside_kids_completion_station($token,$marker,&$station_row=null) {
     if (!is_ssl() || !surfside_kids_operational() ||
         !is_string($token) || !preg_match('/\Av1\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,10})\.([0-9a-f]{64})\z/',$token,$parts))
         return null;
@@ -15,13 +15,14 @@ function surfside_kids_completion_station($token,$marker) {
     $record=surfside_kids_station_credential_row($id,$marker);
     if (!surfside_kids_station_credential_valid($record)) return null;
     $t=surfside_kids_table_names();
-    $station=$wpdb->get_row($wpdb->prepare("SELECT id,enabled,mode FROM {$t['stations']} WHERE id=%d
+    $station=$wpdb->get_row($wpdb->prepare("SELECT id,enabled,mode,printer_id FROM {$t['stations']} WHERE id=%d
         AND @surfside_kids_registration=%s FOR UPDATE",$id,$marker),ARRAY_A);
     if ($wpdb->last_error || !$station || (int)$station['id']!==$id || (int)$station['enabled']!==1 ||
         !isset(surfside_kids_station_modes()[$station['mode']])) return null;
     $slot=(int)$parts[2]; $current=intdiv(time(),SURFSIDE_KIDS_STATION_QR_PERIOD);
     if (($slot!==$current && $slot!==$current-1) ||
         !hash_equals(surfside_kids_station_scan_signature($id,$slot,$record['generation']),$parts[3])) return null;
+    $station_row=$station;
     return $id;
 }
 
