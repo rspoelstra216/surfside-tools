@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 12;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 13;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -49,6 +49,7 @@ function surfside_kids_table_names() {
         'stations' => $wpdb->prefix . 'surfside_kids_stations',
         'printers' => $wpdb->prefix . 'surfside_kids_printers',
         'print_jobs' => $wpdb->prefix . 'surfside_kids_print_jobs',
+        'sessions' => $wpdb->prefix . 'surfside_kids_sessions',
     ), surfside_kids_family_table_names());
 }
 
@@ -93,6 +94,24 @@ function surfside_kids_schema_sql() {
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug)
         ) $collate;",
+        "CREATE TABLE {$tables['sessions']} (
+            id char(32) NOT NULL,
+            occurrence_key char(64) NOT NULL,
+            name varchar(120) NOT NULL,
+            starts_at datetime NOT NULL,
+            opens_at datetime NOT NULL,
+            closes_at datetime NOT NULL,
+            group_ids text NOT NULL,
+            state varchar(16) NOT NULL,
+            revision bigint(20) unsigned NOT NULL,
+            created_by_user_id bigint(20) unsigned NOT NULL,
+            updated_by_user_id bigint(20) unsigned NOT NULL,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY occurrence_key (occurrence_key),
+            KEY starts_at (starts_at)
+        ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$tables['print_jobs']} (
             job_id char(32) NOT NULL,
             printer_id bigint(20) unsigned NOT NULL,
@@ -125,6 +144,7 @@ function surfside_kids_verify_schema() {
             'requires_label','requires_guardian_pickup','enabled','sort_order'),
         'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
         'printers' => array('id','slug','name','location','profile','enabled'),
+        'sessions' => array('id','occurrence_key','name','starts_at','opens_at','closes_at','group_ids','state','revision','created_by_user_id','updated_by_user_id','created_at','updated_at'),
         'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
     ), surfside_kids_family_schema_columns());
     $family_keys = surfside_kids_family_primary_keys();
@@ -149,6 +169,13 @@ function surfside_kids_verify_schema() {
             // Check transactional storage before registration writers are introduced.
             $engine = $wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',$table));
             if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB') !== 0) return false;
+            continue;
+        }
+        if ($key === 'sessions') {
+            if (($unique['PRIMARY'] ?? array()) !== array(1=>'id') ||
+                ($unique['occurrence_key'] ?? array()) !== array(1=>'occurrence_key')) return false;
+            $engine=$wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',$table));
+            if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB')!==0) return false;
             continue;
         }
         if ($key === 'print_jobs') {
@@ -190,6 +217,11 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if (in_array($action,array('session_create','session_open','session_close'),true)) {
+        $result=surfside_kids_handle_session_action(substr($action,8));
+        wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('sessions')),303);
+        exit;
+    }
     if (in_array($action,array('parent_account_issue','parent_account_cancel','parent_account_revoke'),true)) {
         surfside_kids_handle_invite_action(substr($action,15));
         exit;
@@ -270,11 +302,12 @@ function surfside_kids_foundation_button($action, $label, $primary = false) {
 
 function surfside_kids_dashboard_url($view = 'printing') {
     $url = surfside_tools_staff_page_url('surfside-kids');
-    return in_array($view,array('settings','families'),true) ? add_query_arg('kids_view',$view,$url) : $url;
+    return in_array($view,array('settings','families','sessions'),true) ? add_query_arg('kids_view',$view,$url) : $url;
 }
 
 function surfside_kids_dashboard_view($requested) {
     if (!surfside_kids_operational()) return 'settings';
+    if ($requested === 'sessions' && surfside_kids_sessions_access()) return 'sessions';
     if ($requested === 'families' && surfside_kids_can_manage() && is_ssl()) return 'families';
     return $requested === 'settings' && (surfside_kids_can_manage() || surfside_kids_can_configure_module())
         ? 'settings' : 'printing';
@@ -341,13 +374,15 @@ function surfside_kids_foundation_shortcode() {
         </section>
         <?php if ($operational && (surfside_kids_can_manage() || $configure)) : ?>
             <nav class="surfside-kids-nav" aria-label="Surfside Kids">
-                <?php $views = array('printing'=>'Printing','settings'=>'Settings'); if (surfside_kids_can_manage() && is_ssl()) $views = array('families'=>'Families') + $views; foreach ($views as $key=>$label) : ?>
+                <?php $views = array('printing'=>'Printing','settings'=>'Settings'); if (surfside_kids_can_manage() && is_ssl()) $views = array('families'=>'Families','sessions'=>'Sessions') + $views; foreach ($views as $key=>$label) : ?>
                     <a href="<?php echo esc_url(surfside_kids_dashboard_url($key)); ?>" <?php if ($view === $key) echo 'aria-current="page"'; ?>><?php echo esc_html($label); ?></a>
                 <?php endforeach; ?>
             </nav>
         <?php endif; ?>
         <?php if ($view === 'families' && surfside_kids_can_manage() && is_ssl()) : ?>
             <?php surfside_kids_families_panel($result); ?>
+        <?php elseif ($view === 'sessions' && surfside_kids_sessions_access()) : ?>
+            <?php surfside_kids_sessions_panel($result); ?>
         <?php elseif ($view === 'printing' && surfside_kids_can_manage()) : ?>
             <?php surfside_kids_print_health_panel(); ?>
             <?php surfside_kids_print_queue_panel(strpos($result, 'print_') === 0 ? ($notices[$result] ?? '') : ''); ?>
@@ -412,3 +447,4 @@ require_once __DIR__ . '/kids-parent-management.php';
 require_once __DIR__ . '/kids-parent-safety.php';
 
 require_once __DIR__ . '/kids-parent-invites.php';
+require_once __DIR__ . '/kids-sessions.php';
