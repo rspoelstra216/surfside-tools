@@ -2635,6 +2635,7 @@ $session=str_repeat('e',32);
 $wpdb->rows['fixture_surfside_kids_sessions']=array(array('id'=>$session,'state'=>'scheduled',
     'opens_at'=>gmdate('Y-m-d H:i:s',time()-3600),'closes_at'=>gmdate('Y-m-d H:i:s',time()+3600),'group_ids'=>'[1,3]'));
 $wpdb->station_rows[1]=array('id'=>1,'slug'=>'test-one','name'=>'Test station','location'=>'Lobby','enabled'=>1,'mode'=>'qr_only','printer_id'=>1);
+$wpdb->printer_rows[1]=array('id'=>1,'slug'=>'kids-printer-1','profile'=>'ql820nwbc-dk1234','enabled'=>1);
 $role='kids-manager'; $logged_in=true; $ssl=true;
 expect(surfside_kids_station_pair(1,str_repeat('d',64)),'station_paired','configure synthetic completion station');
 $key=1;
