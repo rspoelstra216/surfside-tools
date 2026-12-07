@@ -951,7 +951,7 @@ echo "Simplified printing display checks passed.\n";
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
 expect(count($family_tables),12,'family, care, pickup, safety and parent account tables');
-expect(count(surfside_kids_table_names()),20,'retain existing tables and add dedicated station credentials');
+expect(count(surfside_kids_table_names()),21,'retain existing tables and add transactional print intents');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
 expect(substr_count($family_sql,'ENGINE=InnoDB'),12,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
@@ -1025,7 +1025,7 @@ class KidsConfigurationEngineFixture extends KidsFamilySchemaFixture {
     }
     public function query($sql) {
         $this->alters[]=$sql;
-        if (!preg_match('/\AALTER TABLE (fixture_surfside_kids_(?:groups|stations)) ENGINE=InnoDB\z/',$sql,$parts) || $this->fail_conversion) return false;
+        if (!preg_match('/\AALTER TABLE (fixture_surfside_kids_(?:groups|stations|printers)) ENGINE=InnoDB\z/',$sql,$parts) || $this->fail_conversion) return false;
         $this->engines[$parts[1]]='InnoDB';
         return 1;
     }
@@ -1035,14 +1035,15 @@ $failure=null;
 $tables=surfside_kids_table_names();
 $wpdb->engines[$tables['groups']]='MyISAM';
 $wpdb->engines[$tables['stations']]='MyISAM';
+$wpdb->engines[$tables['printers']]='MyISAM';
 expect(surfside_kids_verify_schema($failure),false,'legacy group engine fails verification');
 expect($failure,'engine_required:groups','diagnostic identifies group storage engine');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'explicit upgrade converts legacy configuration');
-expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB'),'only two permitted plugin tables converted');
+expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB','ALTER TABLE '.$tables['printers'].' ENGINE=InnoDB'),'only permitted plugin tables converted');
 expect(surfside_kids_verify_schema($failure),true,'v16 verified after conversion');
 expect($failure,null,'verification clears previous diagnostic');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'retry is safe');
-expect(count($wpdb->alters),2,'no redundant engine conversions');
+expect(count($wpdb->alters),3,'no redundant engine conversions');
 $wpdb->engines[$wpdb->options]='MyISAM';
 expect(surfside_kids_verify_schema($failure),true,'nontransactional WordPress options no longer block upgrade');
 expect($failure,null,'no core engine requirement');
@@ -1050,7 +1051,11 @@ $wpdb->engines[$tables['station_credentials']]='MyISAM';
 expect(surfside_kids_verify_schema($failure),false,'credential storage must be transactional');
 expect($failure,'engine_required:station_credentials','dedicated storage failure identified');
 $wpdb->engines[$tables['station_credentials']]='InnoDB';
-expect(count($wpdb->alters),2,'core table never altered');
+$wpdb->engines[$tables['print_intents']]='MyISAM';
+expect(surfside_kids_verify_schema($failure),false,'print intent storage must be transactional');
+expect($failure,'engine_required:print_intents','outbox engine diagnostic');
+$wpdb->engines[$tables['print_intents']]='InnoDB';
+expect(count($wpdb->alters),3,'core table never altered');
 $wpdb->engines[$wpdb->options]='InnoDB';
 $wpdb->engines[$tables['stations']]='MyISAM';
 $wpdb->fail_conversion=true;
@@ -2506,6 +2511,7 @@ class KidsStationBrowserRequest extends KidsStationRequest {
     public $origin='https://example.test';
     public function get_header($name) { return $name==='origin'?$this->origin:parent::get_header($name); }
 }
+$wpdb->printer_rows[1]=array('id'=>1,'slug'=>'kids-printer-1','profile'=>'ql820nwbc-dk1234','enabled'=>1);
 $role='kids-manager'; $logged_in=true; $ssl=true;
 expect(surfside_kids_station_pair(1,$secret),'station_paired','restore first station for browser tests');
 $req=new KidsStationBrowserRequest('Bearer 1.'.$secret);
@@ -2584,6 +2590,7 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
     public $options='fixture_options';
     public $station_credentials=array();
     public $station_rows=array();
+    public $printer_rows=array();
     public $station_reads=0;
     public $expire_before_commit=false;
     public function query($query) {
@@ -2606,6 +2613,10 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
         if (str_contains($query[0],'FROM fixture_surfside_kids_stations WHERE')) {
             if (str_contains($query[0],'FOR UPDATE') && ($this->snapshot===null || $this->marker!==$query[1][1])) return null;
             return $this->station_rows[$query[1][0]] ?? null;
+        }
+        if (str_contains($query[0],'FROM fixture_surfside_kids_printers WHERE')) {
+            if ($this->snapshot===null || $this->marker!==$query[1][1]) return null;
+            return $this->printer_rows[$query[1][0]] ?? null;
         }
         return parent::get_row($query,$mode);
     }
@@ -2649,6 +2660,9 @@ $wpdb->expire_before_commit=false;
 $wpdb->fail_table='fixture_surfside_kids_attendance';
 expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'failed attendance insert rolls back');
 expect($wpdb->rows,$before,'failed completion leaves no claim');
+$wpdb->fail_table='fixture_surfside_kids_print_intents';
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'failed print intent rolls back attendance');
+expect($wpdb->rows,$before,'outbox write failure rolls back entire batch');
 $wpdb->fail_table='';
 $receipt=surfside_kids_parent_checkin_complete($claims,$body);
 expect($receipt['status'],'checked_in','authorized scan completes synthetic attendance');
@@ -2660,6 +2674,15 @@ expect($receipt['printing_enabled'],false,'no printer dispatch');
 $row=$wpdb->rows['fixture_surfside_kids_attendance'][0];
 expect($row['station_id'],1,'record original station');
 expect($row['guardian_tag_requested'],1,'store tag request for pickup ministry');
+$intent=$wpdb->rows['fixture_surfside_kids_print_intents'][0];
+expect($intent['printer_id'],1,'snapshot station printer assignment');
+expect($intent['printer_slug'],'kids-printer-1','logical printer snapshot');
+expect($intent['profile'],'ql820nwbc-dk1234','printer profile snapshot');
+expect(json_decode($intent['child_ids'],true),array($first),'only new label-required child');
+expect($intent['label_count'],2,'one child plus one guardian');
+expect($intent['guardian_tag'],1,'single guardian tag');
+expect($intent['state'],'held','intent not dispatchable');
+expect(isset($intent['security_code']),false,'no claim secret copied into outbox');
 $before=$wpdb->rows;
 $receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('print_guardian_tag'=>false)));
 expect($receipt['new_count'],0,'repeat scan idempotent');
@@ -2668,7 +2691,18 @@ $receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array
 expect($receipt['new_count'],1,'separate sibling recorded');
 expect($wpdb->rows['fixture_surfside_kids_attendance'][1]['guardian_tag_requested'],0,'youth tag suppressed');
 expect(count($wpdb->rows['fixture_surfside_kids_session_claims']),1,'one family claim shared');
-expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no print job generated');
+expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no dispatchable print job generated');
+expect(count($wpdb->rows['fixture_surfside_kids_print_intents']),1,'youth-only completion produces no print intent');
+$wpdb->station_rows[1]['printer_id']=null;
+$next_session=str_repeat('f',32);
+$wpdb->rows['fixture_surfside_kids_sessions'][]=array_replace($wpdb->rows['fixture_surfside_kids_sessions'][0],array('id'=>$next_session));
+$unassigned=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('session_id'=>$next_session,'children'=>array_merge($one,$two))));
+expect($unassigned['new_count'],2,'unassigned printer does not prevent attendance');
+$intent=$wpdb->rows['fixture_surfside_kids_print_intents'][1];
+expect($intent['printer_id'],null,'no implicit fallback printer');
+expect($intent['state'],'needs_printer','missing printer needs review');
+expect($intent['label_count'],2,'mixed youth and pickup batch excludes youth label');
+$wpdb->station_rows[1]['printer_id']=1;
 $wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$first,'subject_id'=>$guardian,
     'kind'=>'restriction','revision'=>1,'state'=>'active','details'=>'[]');
 expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'restriction denies even repeat');
