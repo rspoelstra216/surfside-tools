@@ -67,9 +67,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 12;
 expect(surfside_kids_operational(), false, 'schema v12 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 13;
 expect(surfside_kids_operational(), false, 'schema v13 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 15;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 14;
+expect(surfside_kids_operational(), false, 'schema v14 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 16;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 15;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -872,6 +874,7 @@ expect(array_keys(surfside_kids_family_schema_columns()),array_keys($family_tabl
 expect(array_keys(surfside_kids_family_primary_keys()),array_keys($family_tables),'all family primary keys covered by schema verification');
 class KidsFamilySchemaFixture {
     public $prefix='fixture_';
+    public $options='fixture_options';
     public $last_error='';
     public $bad_key=false;
     public $bad_engine=false;
@@ -908,7 +911,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v14 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v15 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -2326,3 +2329,100 @@ surfside_kids_register_browser_routes();
 expect($routes['surfside/v1/kids-station/browser-pair']['methods'],'POST','browser pairing is POST-only');
 expect($routes['surfside/v1/kids-station/browser-qr']['permission_callback'],'surfside_kids_browser_qr_permission','browser QR authenticated');
 echo "Persistent station browser pairing checks passed.\n";
+
+
+// Station-authorized completion uses current DB configuration rather than cached options.
+class KidsCompletionFixture extends KidsAttendanceFixture {
+    public $options='fixture_options';
+    public $station_options=array();
+    public $station_rows=array();
+    public $station_reads=0;
+    public $expire_before_commit=false;
+    public function get_var($query) {
+        if (str_starts_with($query[0],'SELECT option_value FROM fixture_options')) {
+            if ($this->snapshot===null || $this->marker!==$query[1][1]) return null;
+            $this->station_reads++;
+            if ($this->expire_before_commit && $this->station_reads%2===0) return null;
+            return isset($this->station_options[$query[1][0]])?serialize($this->station_options[$query[1][0]]):null;
+        }
+        return parent::get_var($query);
+    }
+    public function get_row($query,$mode) {
+        if (str_contains($query[0],'FROM fixture_surfside_kids_stations WHERE')) {
+            if (str_contains($query[0],'FOR UPDATE') && ($this->snapshot===null || $this->marker!==$query[1][1])) return null;
+            return $this->station_rows[$query[1][0]] ?? null;
+        }
+        return parent::get_row($query,$mode);
+    }
+}
+$wpdb=new KidsCompletionFixture();
+$raw=$parent_raw;
+$raw['children'][]=array_replace($raw['children'][0],array('first_name'=>'Sibling'));
+$a=surfside_kids_parent_register($hash_a,$raw);
+$b=surfside_kids_parent_register($hash_b,$parent_raw);
+$account=surfside_kids_parent_account($hash_a);
+$family=$account['family_id']; $guardian=$account['guardian_id'];
+$first=$a['children'][0]['id']; $second=$a['children'][1]['id']; $other=$b['children'][0]['id'];
+$session=str_repeat('e',32);
+$wpdb->rows['fixture_surfside_kids_sessions']=array(array('id'=>$session,'state'=>'scheduled',
+    'opens_at'=>gmdate('Y-m-d H:i:s',time()-3600),'closes_at'=>gmdate('Y-m-d H:i:s',time()+3600),'group_ids'=>'[1,3]'));
+$wpdb->station_rows[1]=array('id'=>1,'slug'=>'test-one','name'=>'Test station','location'=>'Lobby','enabled'=>1,'mode'=>'qr_only','printer_id'=>1);
+$role='kids-manager'; $logged_in=true; $ssl=true;
+expect(surfside_kids_station_pair(1,str_repeat('d',64)),'station_paired','configure synthetic completion station');
+$key=surfside_kids_station_credential_key(1);
+$wpdb->station_options[$key]=surfside_kids_station_credential(1);
+$claims=array('sub'=>'parent-a','email_verified'=>true);
+$one=array(array('child_id'=>$first,'group_id'=>'1'));
+$two=array(array('child_id'=>$second,'group_id'=>'3'));
+$scan=surfside_kids_station_scan_token(1,$wpdb->station_options[$key]['generation'],time());
+$body=array('session_id'=>$session,'children'=>$one,'print_guardian_tag'=>true,'scan_token'=>$scan);
+$before=$wpdb->rows;
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_diff_key($body,array('scan_token'=>true)))),true,'station token required');
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('scan_token'=>'invalid')))),true,'malformed scan denied');
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('scan_token'=>surfside_kids_station_scan_token(1,$wpdb->station_options[$key]['generation'],time()-120))))),true,'expired scan denied');
+expect(is_wp_error(surfside_kids_parent_checkin_complete(array('sub'=>'not-allowed','email_verified'=>true),$body)),true,'non-preview identity denied');
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('children'=>array(array('child_id'=>$other,'group_id'=>'1')))))),true,'other household denied');
+expect($wpdb->rows,$before,'denied attempts have no writes');
+$stored=$wpdb->station_options[$key];
+$wpdb->station_options[$key]['generation']=str_repeat('f',32);
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'fresh database generation overrides stale cached option');
+expect($wpdb->rows,$before,'revoked scan leaves no attendance');
+$wpdb->station_options[$key]=$stored;
+$wpdb->station_reads=0; $wpdb->expire_before_commit=true;
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'authorization lost before commit aborts');
+expect($wpdb->rows,$before,'late station denial rolls back claim and attendance');
+$wpdb->expire_before_commit=false;
+$wpdb->fail_table='fixture_surfside_kids_attendance';
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'failed attendance insert rolls back');
+expect($wpdb->rows,$before,'failed completion leaves no claim');
+$wpdb->fail_table='';
+$receipt=surfside_kids_parent_checkin_complete($claims,$body);
+expect($receipt['status'],'checked_in','authorized scan completes synthetic attendance');
+expect($receipt['test_only'],true,'receipt explicit test mode');
+expect($receipt['station_id'],'1','receipt station scoped');
+expect($receipt['new_count'],1,'new attendance count');
+expect(isset($receipt['security_code']),false,'no claim credential returned yet');
+expect($receipt['printing_enabled'],false,'no printer dispatch');
+$row=$wpdb->rows['fixture_surfside_kids_attendance'][0];
+expect($row['station_id'],1,'record original station');
+expect($row['guardian_tag_requested'],1,'store tag request for pickup ministry');
+$before=$wpdb->rows;
+$receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('print_guardian_tag'=>false)));
+expect($receipt['new_count'],0,'repeat scan idempotent');
+expect($wpdb->rows,$before,'repeat scan never changes original record or tag choice');
+$receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('children'=>$two)));
+expect($receipt['new_count'],1,'separate sibling recorded');
+expect($wpdb->rows['fixture_surfside_kids_attendance'][1]['guardian_tag_requested'],0,'youth tag suppressed');
+expect(count($wpdb->rows['fixture_surfside_kids_session_claims']),1,'one family claim shared');
+expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no print job generated');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$first,'subject_id'=>$guardian,
+    'kind'=>'restriction','revision'=>1,'state'=>'active','details'=>'[]');
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'restriction denies even repeat');
+$wpdb->station_rows[1]['enabled']=0;
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('children'=>$two)))),true,'disabled station denied');
+$wpdb->station_rows[1]['enabled']=1;
+$wpdb->rows['fixture_surfside_kids_sessions'][0]['state']='closed';
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('children'=>$two)))),true,'closed session denied');
+surfside_kids_register_completion_route();
+expect($routes['surfside/v1/kids-family/checkin/complete']['methods'],'POST','completion POST only');
+echo "Station-authorized completion checks passed.\n";
