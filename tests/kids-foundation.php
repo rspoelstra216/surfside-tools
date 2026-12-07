@@ -9,6 +9,9 @@ function wp_json_encode($data,$flags=0) { return json_encode($data,$flags); }
 function get_option($key, $default = false) {
     return $GLOBALS['options'][$key] ?? $default;
 }
+$preview_transients=array();
+function get_transient($key) { return $GLOBALS['preview_transients'][$key]['value'] ?? false; }
+function set_transient($key,$value,$ttl) { $GLOBALS['preview_transients'][$key]=array('value'=>$value,'ttl'=>$ttl); return true; }
 function is_user_logged_in() { return $GLOBALS['logged_in']; }
 function current_user_can($key) { return $GLOBALS['logged_in'] && $key === 'upload_files'; }
 function sanitize_key($value) { return preg_replace('/[^a-z0-9_-]/', '', strtolower($value)); }
@@ -1596,11 +1599,69 @@ echo "Allergy and special care wording checks passed.\n";
 
 // Parent API fixture: exercise transactional writes and modeled scope checks.
 expect(surfside_kids_parent_test_allowed(array('sub'=>'parent-a','email_verified'=>true)),false,'parent preview defaults off');
+expect(surfside_kids_parent_preview_reason(array('sub'=>'parent-a','email_verified'=>true)),'allowlist_missing','missing allowlist diagnosed');
+expect(surfside_kids_parent_diagnostic_config(),array('state'=>'Not configured','count'=>0),'configuration status without identifiers');
 define('SURFSIDE_KIDS_PARENT_TEST_UIDS',array('parent-a','parent-b'));
 expect(surfside_kids_parent_test_allowed(array('sub'=>'parent-a','email_verified'=>true)),true,'explicitly allowed test identity');
 expect(surfside_kids_parent_test_allowed(array('sub'=>'parent-c','email_verified'=>true)),false,'other accounts denied');
 expect(surfside_kids_parent_test_allowed(array('sub'=>'parent-a','email_verified'=>false)),false,'unverified email denied');
 expect(surfside_kids_parent_uid_hash(array('sub'=>array('parent-a'))),null,'malformed subject rejected');
+expect(surfside_kids_parent_preview_reason(array('sub'=>'parent-a','email_verified'=>false)),'email_unverified','unverified email diagnosed');
+expect(surfside_kids_parent_preview_reason(array('sub'=>'parent-c','email_verified'=>true)),'uid_not_allowed','UID mismatch diagnosed');
+expect(surfside_kids_parent_preview_reason(array('sub'=>array('parent-a'),'email_verified'=>true)),'invalid_subject','malformed UID diagnosed');
+expect(surfside_kids_parent_diagnostic_config(),array('state'=>'Loaded','count'=>2),'configured count only');
+class KidsPreviewDiagnosticRequest {
+    private $route;
+    private $method;
+    public function __construct($route,$method='GET') { $this->route=$route; $this->method=$method; }
+    public function get_route() { return $this->route; }
+    public function get_method() { return $this->method; }
+}
+class KidsPreviewDiagnosticResponse {
+    private $status;
+    public function __construct($status) { $this->status=$status; }
+    public function get_status() { return $this->status; }
+}
+$diag_profile=new KidsPreviewDiagnosticRequest('/surfside/v1/kids-family');
+$diag_safety=new KidsPreviewDiagnosticRequest('/surfside/v1/kids-family/safety');
+$diag_members=new KidsPreviewDiagnosticRequest('/surfside/v1/kids-family/members');
+$diag_post=new KidsPreviewDiagnosticRequest('/surfside/v1/kids-family','POST');
+$diag_other=new KidsPreviewDiagnosticRequest('/surfside/v1/other');
+$denied_response=new KidsPreviewDiagnosticResponse(403);
+surfside_kids_parent_diagnostic_finish($denied_response,$diag_profile);
+expect($preview_transients,array(),'unverified request never logged');
+surfside_kids_parent_diagnostic_context($diag_profile,'uid_not_allowed');
+surfside_kids_parent_diagnostic_finish($denied_response,$diag_profile);
+$diag_key='surfside_kids_preview_diag_profile';
+expect(array_keys($preview_transients[$diag_key]['value']),array('reason','status','time'),'only redacted diagnostic fields');
+expect($preview_transients[$diag_key]['ttl'],900,'diagnostic expires in fifteen minutes');
+expect($preview_transients[$diag_key]['value']['reason'],'uid_not_allowed','identity denial retains specific reason');
+foreach (array($diag_post,$diag_other) as $ignored) {
+    surfside_kids_parent_diagnostic_context($ignored,'identity_allowed');
+    surfside_kids_parent_diagnostic_finish($denied_response,$ignored);
+}
+expect(count($preview_transients),1,'writes and unrelated routes not logged');
+surfside_kids_parent_diagnostic_context($diag_safety,'identity_allowed');
+surfside_kids_parent_diagnostic_finish($denied_response,$diag_safety);
+expect(get_transient('surfside_kids_preview_diag_safety')['reason'],'family_denied','downstream denial distinct');
+surfside_kids_parent_diagnostic_context($diag_members,'identity_allowed');
+surfside_kids_parent_diagnostic_finish(new KidsPreviewDiagnosticResponse(200),$diag_members);
+expect(get_transient('surfside_kids_preview_diag_members')['reason'],'identity_allowed','successful request distinct');
+expect(get_transient($diag_key)['reason'],'uid_not_allowed','other routes do not overwrite profile denial');
+surfside_kids_parent_diagnostic_finish(new KidsPreviewDiagnosticResponse(200),$diag_profile);
+expect(get_transient($diag_key)['reason'],'uid_not_allowed','consumed context cannot be reused');
+$prior_role=$role; $prior_ssl=$ssl; $prior_login=$logged_in;
+$role='kids-manager'; $ssl=true; $logged_in=true;
+ob_start(); surfside_kids_parent_diagnostics_panel(); $diag_markup=ob_get_clean();
+expect($diag_markup,'','Kids manager cannot read authentication diagnostics');
+$role='admin';
+ob_start(); surfside_kids_parent_diagnostics_panel(); $diag_markup=ob_get_clean();
+expect(str_contains($diag_markup,'Signed-in Firebase UID is not on the allowlist'),true,'admin sees useful denial');
+expect(str_contains($diag_markup,'parent-a'),false,'no UID displayed');
+$ssl=false;
+ob_start(); surfside_kids_parent_diagnostics_panel(); $diag_markup=ob_get_clean();
+expect($diag_markup,'','diagnostics require HTTPS');
+$role=$prior_role; $ssl=$prior_ssl; $logged_in=$prior_login;
 // Use an independent one-child sample: the earlier staff fixture was
 // expanded with a second child whose relationship is intentionally blank.
 $parent_raw=array('name'=>'Example parent family',
