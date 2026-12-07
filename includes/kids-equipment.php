@@ -190,6 +190,8 @@ function surfside_kids_equipment_panel($notice = '') {
         .surfside-kids-equipment-enabled input[type=checkbox]{width:19px;height:19px;margin:0;padding:0;accent-color:#0b4f9c}
         .surfside-kids-equipment-entry{border-top:1px solid #dce5ed;padding:16px 0}
         .surfside-kids-equipment-entry summary{cursor:pointer;font-weight:700;padding:5px 0}
+        .surfside-kids-equipment-entry .surfside-kids-station-pairing{margin:14px 0 0 clamp(12px,2vw,24px);padding:10px 0 0 14px;border-top:0;border-inline-start:2px solid #dce5ed}
+        .surfside-kids-station-pairing summary{font-weight:600}
     </style>
     <section class="surfside-staff-panel" id="surfside-kids-equipment">
         <h2>Stations &amp; Printers</h2>
