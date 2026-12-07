@@ -94,7 +94,7 @@
         function schedule(ms) {
             if (!credential || doc.hidden || win.navigator.onLine === false) return;
             if (timer !== null) win.clearTimeout(timer);
-            timer = win.setTimeout(() => { timer = null; void refresh(); }, ms);
+            timer = win.setTimeout(() => { timer = null; clearCode('Refreshing code…'); void refresh(); }, ms);
         }
         async function refresh() {
             if (!credential || !secure || doc.hidden || win.navigator.onLine === false || controller) return;
@@ -126,7 +126,6 @@
                 }
                 drawQR(canvas, result.token, encoder);
                 // Subtract rendering time too.
-                deadline = started + (win.performance.now() - started) + result.lifetime;
                 // validateReply already subtracts the request time, including JSON parsing.
                 // Recompute using the server rotation boundary to include QR generation time.
                 deadline = started + (parseUTC(data.rotate_at) - parseUTC(data.server_time)) - 1000;
