@@ -117,7 +117,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_family_edit_') || str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_session_') || str_starts_with($action, 'surfside_kids_family_edit_') || str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -1941,3 +1941,63 @@ expect(surfside_kids_session_change($id,'2','close'),'session_saved','manual clo
 expect(surfside_kids_session_change($id,'3','open'),'session_invalid','closed session not reopened');
 expect($wpdb->rows[$id]['state'],'closed','closed state retained');
 echo "Session creation and lifecycle fixture checks passed.\n";
+
+
+// Use the actual shared calendar occurrence engine with synthetic WordPress event metadata.
+require_once __DIR__.'/../includes/calendar-manager.php';
+function absint($v) { return abs((int)$v); }
+function get_post($id) { return $id===77?(object)array('post_type'=>'surfside_event','post_status'=>$GLOBALS['calendar_status'],'post_content'=>''):null; }
+function get_post_status($id) { $p=get_post($id); return $p?$p->post_status:false; }
+function get_the_title($id) { return $GLOBALS['calendar_title']; }
+function get_post_meta($id,$key,$single=true) { return $GLOBALS['calendar_meta'][$key] ?? ''; }
+$calendar_status='publish';
+$calendar_title='Calendar test service';
+$anchor=(new DateTimeImmutable('today',wp_timezone()))->modify('+2 days');
+$first=$anchor->format('Y-m-d'); $excluded=$anchor->modify('+7 days')->format('Y-m-d');
+$calendar_meta=array('_surfside_event_date'=>$first,'_surfside_event_start_time'=>'09:45',
+    '_surfside_event_recurrence_type'=>'weekly','_surfside_event_recurrence_interval'=>1,
+    '_surfside_event_recurrence_weekdays'=>array($anchor->format('N')),
+    '_surfside_event_recurrence_exceptions'=>array($excluded));
+$generate=array('event_id'=>'77','before'=>'30','after'=>'45','groups'=>array('1'));
+$wpdb=new KidsSessionFixture();
+$role='kids-volunteer';
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_denied','volunteer cannot generate');
+$role='kids-manager';
+$_POST=array('surfside_kids_session_nonce'=>'invalid','calendar_session'=>$generate);
+try {
+    surfside_kids_handle_session_action('calendar_generate');
+    throw new LogicException('Invalid nonce accepted');
+} catch (RuntimeException $e) { expect($e->getMessage(),'403','calendar generation nonce required'); }
+expect(count($wpdb->rows),0,'denial creates no sessions');
+expect(surfside_kids_calendar_session_generate(array_replace($generate,array('before'=>'181'))),'calendar_session_invalid','bounded window');
+expect(surfside_kids_calendar_session_generate(array_replace($generate,array('groups'=>array('2')))),'calendar_session_invalid','disabled group rejected');
+$calendar_status='draft';
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_invalid','unpublished event denied');
+$calendar_status='publish';
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_generated','calendar weekly occurrences generated');
+expect(count($wpdb->rows),3,'weekly dates in bounded horizon exclude exception');
+$id=surfside_kids_calendar_session_id(77,$first);
+expect(isset($wpdb->rows[$id]),true,'stable source ID');
+expect(isset($wpdb->rows[surfside_kids_calendar_session_id(77,$excluded)]),false,'calendar exception honored');
+$start=$wpdb->rows[$id]['starts_at'];
+expect(strtotime($start.' UTC')-strtotime($wpdb->rows[$id]['opens_at'].' UTC'),1800,'opening offset');
+expect(strtotime($wpdb->rows[$id]['closes_at'].' UTC')-strtotime($start.' UTC'),2700,'closing offset');
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_unchanged','repeat generation idempotent');
+expect(surfside_kids_session_change($id,'1','close'),'session_saved','manual close retained');
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_unchanged','generation never reopens');
+expect($wpdb->rows[$id]['state'],'closed','terminal state retained');
+$before=$wpdb->rows;
+$calendar_title='Renamed test service';
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_review','edited source needs review');
+expect($wpdb->rows,$before,'generation does not overwrite or duplicate on rename');
+$calendar_title='Calendar test service';
+$calendar_meta['_surfside_event_start_time']='10:00';
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_review','changed time needs review');
+expect($wpdb->rows,$before,'generation does not overwrite or duplicate on time change');
+$calendar_meta['_surfside_event_start_time']='09:45';
+$wpdb=new KidsSessionFixture();
+$manual=array('name'=>$calendar_title,'starts_at'=>$first.'T09:45','opens_at'=>$first.'T09:15','closes_at'=>$first.'T10:30','groups'=>array('1'));
+expect(surfside_kids_session_create(str_repeat('c',32),$manual),'session_created','manual occurrence exists');
+expect(surfside_kids_calendar_session_generate($generate),'calendar_session_review','manual overlap needs review');
+expect(count($wpdb->rows),3,'manual overlap not duplicated');
+echo "Calendar session generation checks passed.\n";
