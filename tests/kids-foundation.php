@@ -2097,3 +2097,97 @@ $wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,
 expect(is_wp_error(surfside_kids_record_test_attendance($claims,$next,$one)),true,'revoked check-in grant denied');
 expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no printing triggered');
 echo "Synthetic attendance and family security code checks passed.\n";
+
+
+// Preparation is a read-only preview; the eventual completion must reauthorize.
+class KidsCheckinPreparationFixture extends KidsAttendanceFixture {
+    public function get_results($query,$mode) {
+        if (is_string($query) && str_starts_with($query,'SELECT id,name,eligibility_guidance,requires_label')) {
+            return array(array('id'=>1,'name'=>'Kids Cove','eligibility_guidance'=>'Elementary','requires_label'=>1,'requires_guardian_pickup'=>1),
+                array('id'=>3,'name'=>'Youth Group','eligibility_guidance'=>'Teen','requires_label'=>0,'requires_guardian_pickup'=>0));
+        }
+        if (is_array($query) && str_starts_with($query[0],'SELECT c.id,c.first_name,c.last_name,c.preferred_name,c.preferred_group_id')) {
+            expect(str_contains($query[0],"e.kind='guardian_checkin'"),true,'preparation uses explicit checkin grant');
+            expect(str_contains($query[0],"x.state IN ('active','removal_requested')"),true,'preparation filters current restrictions');
+            $account=$this->get_row(array('SELECT uid_hash FROM fixture_surfside_kids_parent_accounts',array($query[1][0])),$mode);
+            if (!$account || $account['state']!=='active') return array();
+            $out=array();
+            foreach ($this->rows['fixture_surfside_kids_family_children'] ?? array() as $m) {
+                if ($m['family_id']!==$account['family_id']) continue;
+                $cid=$m['child_id']; $latest=array();
+                $members=array_filter($this->rows['fixture_surfside_kids_family_children'],static function($r)use($cid){return $r['child_id']===$cid;});
+                if (count($members)!==1) continue;
+                foreach ($this->rows['fixture_surfside_kids_safety_events'] ?? array() as $e) {
+                    if ($e['family_id']!==$account['family_id'] || $e['child_id']!==$cid || $e['subject_id']!==$account['guardian_id']) continue;
+                    if (!isset($latest[$e['kind']]) || $e['revision']>$latest[$e['kind']]['revision']) $latest[$e['kind']]=$e;
+                }
+                if (($latest['guardian_checkin']['state'] ?? '')!=='granted' || in_array($latest['restriction']['state'] ?? '',array('active','removal_requested'),true)) continue;
+                foreach ($this->rows['fixture_surfside_kids_children'] as $child)
+                    if ($child['id']===$cid) $out[]=$child;
+            }
+            return $out;
+        }
+        if (is_array($query) && str_starts_with($query[0],'SELECT id,name,starts_at,opens_at,closes_at,group_ids,state')) {
+            return array_values(array_filter($this->rows['fixture_surfside_kids_sessions'] ?? array(),static function($row)use($query){
+                return $row['closes_at']>$query[1][0] && $row['starts_at']<=$query[1][1] && in_array($row['state'],array('scheduled','open'),true);
+            }));
+        }
+        if (is_array($query) && str_starts_with($query[0],'SELECT session_id,child_id FROM fixture_surfside_kids_attendance')) {
+            $out=array();
+            foreach ($this->rows['fixture_surfside_kids_attendance'] ?? array() as $row)
+                if ($row['family_id']===$query[1][0] && $row['is_test']===1 && in_array($row['session_id'],$query[1],true) && in_array($row['child_id'],$query[1],true))
+                    $out[]=array('session_id'=>$row['session_id'],'child_id'=>$row['child_id']);
+            return $out;
+        }
+        return parent::get_results($query,$mode);
+    }
+}
+$wpdb=new KidsCheckinPreparationFixture();
+$a=surfside_kids_parent_register($hash_a,$raw);
+$b=surfside_kids_parent_register($hash_b,$parent_raw);
+$account=surfside_kids_parent_account($hash_a);
+$family=$account['family_id']; $guardian=$account['guardian_id'];
+$first=$a['children'][0]['id']; $second=$a['children'][1]['id']; $other=$b['children'][0]['id'];
+$session=str_repeat('e',32); $next=str_repeat('f',32); $closed=str_repeat('c',32);
+$window=array('name'=>'Test service','state'=>'scheduled','starts_at'=>gmdate('Y-m-d H:i:s',time()+86400),
+    'opens_at'=>gmdate('Y-m-d H:i:s',time()+84600),'closes_at'=>gmdate('Y-m-d H:i:s',time()+88200),'group_ids'=>'[1,3,2]');
+$wpdb->rows['fixture_surfside_kids_sessions']=array(array('id'=>$session)+$window,
+    array('id'=>$next)+array_replace($window,array('group_ids'=>'[3]')),
+    array('id'=>$closed)+array_replace($window,array('state'=>'closed')));
+$before=$wpdb->rows; $writes=$wpdb->writes;
+$view=surfside_kids_parent_checkin_options($hash_a);
+expect(count($view['children']),2,'checkin options contain authorized children only');
+expect(in_array($other,array_column($view['children'],'id'),true),false,'other family hidden');
+expect(array_keys($view['children'][0]),array('id','first_name','last_name','preferred_name','preferred_group_id'),'minimum child projection');
+expect(count($view['sessions']),2,'closed session omitted');
+expect($view['sessions'][0]['group_ids'],array('1','3'),'disabled ministry omitted');
+expect($view['sessions'][0]['status'],'scheduled','future session available for preparation');
+$draft=array('session_id'=>$session,'children'=>array(array('child_id'=>$first,'group_id'=>'1'),array('child_id'=>$second,'group_id'=>'3')),'print_guardian_tag'=>true);
+$prepared=surfside_kids_parent_checkin_prepare($hash_a,$draft);
+expect($prepared['status'],'prepared','future preparation succeeds');
+expect($prepared['print_guardian_tag'],true,'pickup ministry may request guardian tag');
+expect(isset($prepared['security_code']),false,'preparation does not return claim code');
+expect(count($prepared['children']),2,'multi-child selection retained');
+$youth=array_replace($draft,array('session_id'=>$next,'children'=>array(array('child_id'=>$second,'group_id'=>'3'))));
+expect(surfside_kids_parent_checkin_prepare($hash_a,$youth)['print_guardian_tag'],false,'youth-only preparation suppresses guardian tag');
+expect(is_wp_error(surfside_kids_parent_checkin_prepare($hash_a,array_replace($draft,array('session_id'=>$closed)))),true,'closed session rejected');
+expect(is_wp_error(surfside_kids_parent_checkin_prepare($hash_a,array_replace($draft,array('session_id'=>$next)))),true,'nonparticipating group rejected');
+expect(is_wp_error(surfside_kids_parent_checkin_prepare($hash_b,$draft)),true,'foreign child selection rejected');
+expect(is_wp_error(surfside_kids_parent_checkin_prepare($hash_a,array_replace($draft,array('print_guardian_tag'=>'true')))),true,'boolean tag choice required');
+expect($wpdb->rows,$before,'preparation never changes durable records');
+expect($wpdb->writes,$writes,'no preparation writes');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$first,'subject_id'=>$guardian,
+    'kind'=>'guardian_manage','revision'=>2,'state'=>'revoked','details'=>'[]');
+expect(surfside_kids_parent_checkin_prepare($hash_a,$draft)['status'],'prepared','checkin independent of profile management');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$second,'subject_id'=>$guardian,
+    'kind'=>'restriction','revision'=>1,'state'=>'removal_requested','details'=>'[]');
+expect(count(surfside_kids_parent_checkin_options($hash_a)['children']),1,'pending restriction removes child from options');
+expect(is_wp_error(surfside_kids_parent_checkin_prepare($hash_a,$draft)),true,'prepare revalidates fresh restrictions');
+$single=array_replace($draft,array('children'=>array(array('child_id'=>$first,'group_id'=>'1'))));
+$wpdb->rows['fixture_surfside_kids_attendance']=array(array('session_id'=>$session,'child_id'=>$first,'family_id'=>$family,'is_test'=>1));
+expect(surfside_kids_parent_checkin_options($hash_a)['sessions'][0]['recorded_child_ids'],array($first),'already recorded child identified');
+expect(is_wp_error(surfside_kids_parent_checkin_prepare($hash_a,$single)),true,'already recorded child cannot prepare again');
+foreach ($wpdb->rows['fixture_surfside_kids_parent_accounts'] as &$binding) if ($binding['uid_hash']===$hash_a) $binding['state']='revoked';
+unset($binding);
+expect(is_wp_error(surfside_kids_parent_checkin_options($hash_a)),true,'revoked account denied');
+echo "Parent check-in preparation checks passed.\n";
