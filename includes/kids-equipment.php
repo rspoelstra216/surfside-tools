@@ -215,6 +215,7 @@ function surfside_kids_equipment_panel($notice = '') {
                     <summary><?php echo esc_html($row['name']); ?> — <?php echo (int) $row['enabled'] ? 'Enabled' : 'Disabled'; ?></summary>
                     <p><strong>Printer:</strong> <?php echo esc_html($assigned ? $assigned['name'] . ((int) $assigned['enabled'] ? ' — configured' : ' — disabled') : 'Unassigned'); ?></p>
                     <?php surfside_kids_equipment_form('stations', $row, $printers, $stations); ?>
+                    <?php surfside_kids_station_pairing_form($row); ?>
                 </details>
             <?php endforeach; ?>
             <?php if (count($stations) < 100) : ?>
