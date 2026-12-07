@@ -2274,3 +2274,55 @@ $response=surfside_kids_station_no_cache(new KidsHeartbeatResponse(),null,new Ki
 expect($response->headers['Cache-Control'],'private, no-store, max-age=0','station QR never cached');
 expect($response->headers['Vary'],'Authorization','credential-specific response');
 echo "Station pairing and rotating scan token checks passed.\n";
+
+
+// Persistent browser pairing is separate from the manually entered station secret.
+function home_url($path='/') { return 'https://example.test'.$path; }
+class KidsStationBrowserRequest extends KidsStationRequest {
+    public $origin='https://example.test';
+    public function get_header($name) { return $name==='origin'?$this->origin:parent::get_header($name); }
+}
+$role='kids-manager'; $logged_in=true; $ssl=true;
+expect(surfside_kids_station_pair(1,$secret),'station_paired','restore first station for browser tests');
+$req=new KidsStationBrowserRequest('Bearer 1.'.$secret);
+expect(surfside_kids_browser_pair_permission($req),true,'same-origin browser pairing allowed');
+$req->origin='https://other.test';
+expect(is_wp_error(surfside_kids_browser_pair_permission($req)),true,'cross-origin pairing denied');
+$req->origin='';
+expect(is_wp_error(surfside_kids_browser_pair_permission($req)),true,'missing Origin denied');
+$req->origin='https://example.test';
+$context=surfside_kids_station_authenticate($req);
+$browser=surfside_kids_browser_issue($context);
+expect(preg_match('/\A1\.[0-9a-f]{64}\z/',$browser),1,'opaque station-scoped browser token');
+expect($browser==='1.'.$secret,false,'browser token differs from original secret');
+$record=get_option(surfside_kids_browser_credential_key(1),false);
+expect($record['digest'],hash('sha256',substr($browser,2)),'only browser digest stored');
+expect(str_contains(json_encode($record),substr($browser,2)),false,'no raw browser token stored');
+expect(surfside_kids_browser_context($browser)['station']['id'],1,'saved browser can resume station');
+expect(is_wp_error(surfside_kids_browser_context('1.'.$secret)),true,'manual secret cannot authenticate browser');
+expect(is_wp_error(surfside_kids_browser_context('2.'.substr($browser,2))),true,'browser token cannot switch stations');
+$_COOKIE[SURFSIDE_KIDS_BROWSER_COOKIE]=$browser;
+expect(surfside_kids_browser_qr_permission($req),true,'cookie alone authorizes station QR');
+$req->origin='https://other.test';
+expect(is_wp_error(surfside_kids_browser_qr_permission($req)),true,'cross-origin cookie request rejected');
+$req->origin='https://example.test';
+$wpdb->rows[1]['enabled']=0;
+expect(is_wp_error(surfside_kids_browser_context($browser)),true,'disabled station denies saved browser');
+$wpdb->rows[1]['enabled']=1;
+$next=surfside_kids_browser_issue($context);
+expect($next!==$browser,true,'new pairing generates new browser token');
+expect(is_wp_error(surfside_kids_browser_context($browser)),true,'new pairing supersedes old browser');
+expect(surfside_kids_browser_context($next)['station']['id'],1,'new browser works');
+expect(surfside_kids_station_pair(1,$replacement),'station_paired','station administrator rotates secret');
+expect(is_wp_error(surfside_kids_browser_context($next)),true,'secret rotation invalidates persistent browser');
+expect(surfside_kids_browser_issue($context),null,'stale pairing context cannot issue a new browser credential');
+$context=surfside_kids_station_authenticate(new KidsStationBrowserRequest('Bearer 1.'.$replacement));
+$next=surfside_kids_browser_issue($context);
+expect(surfside_kids_station_revoke(1),'station_revoked','station administrator revokes pairing');
+expect(is_wp_error(surfside_kids_browser_context($next)),true,'revocation invalidates persistent browser');
+unset($_COOKIE[SURFSIDE_KIDS_BROWSER_COOKIE]);
+expect(is_wp_error(surfside_kids_browser_qr_permission($req)),true,'missing browser cookie denied');
+surfside_kids_register_browser_routes();
+expect($routes['surfside/v1/kids-station/browser-pair']['methods'],'POST','browser pairing is POST-only');
+expect($routes['surfside/v1/kids-station/browser-qr']['permission_callback'],'surfside_kids_browser_qr_permission','browser QR authenticated');
+echo "Persistent station browser pairing checks passed.\n";
