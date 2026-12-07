@@ -105,14 +105,18 @@ function surfside_kids_station_qr($request) {
     if (is_wp_error($context)) return $context;
     if (strlen($request->get_body())>256 || !$request->is_json_content_type() ||
         $request->get_json_params()!==array('protocol_version'=>1)) return surfside_kids_station_error(400);
+    return rest_ensure_response(surfside_kids_station_qr_payload($context));
+}
+
+function surfside_kids_station_qr_payload($context) {
     $row=$context['station']; $id=(int)$row['id']; $now=time();
     $slot=intdiv($now,SURFSIDE_KIDS_STATION_QR_PERIOD);
-    return rest_ensure_response(array('protocol_version'=>1,'station_id'=>(string)$id,'name'=>$row['name'],'location'=>$row['location'],
+    return array('protocol_version'=>1,'station_id'=>(string)$id,'name'=>$row['name'],'location'=>$row['location'],
         'mode'=>$row['mode'],'scan_token'=>surfside_kids_station_scan_token($id,$context['credential']['generation'],$now),
         'server_time'=>gmdate('Y-m-d\TH:i:s\Z',$now),
         'rotate_at'=>gmdate('Y-m-d\TH:i:s\Z',($slot+1)*SURFSIDE_KIDS_STATION_QR_PERIOD),
         'expires_at'=>gmdate('Y-m-d\TH:i:s\Z',($slot+2)*SURFSIDE_KIDS_STATION_QR_PERIOD),
-        'completion_enabled'=>false));
+        'completion_enabled'=>false);
 }
 
 function surfside_kids_register_station_routes() {
@@ -122,7 +126,7 @@ function surfside_kids_register_station_routes() {
 add_action('rest_api_init','surfside_kids_register_station_routes');
 
 function surfside_kids_station_no_cache($response,$server,$request) {
-    if ($request->get_route()===SURFSIDE_KIDS_STATION_QR_ROUTE) {
+    if (in_array($request->get_route(),array(SURFSIDE_KIDS_STATION_QR_ROUTE,'/surfside/v1/kids-station/browser-pair','/surfside/v1/kids-station/browser-qr'),true)) {
         $response->header('Cache-Control','private, no-store, max-age=0');
         $response->header('Pragma','no-cache');
         $response->header('Vary','Authorization',false);
@@ -147,6 +151,7 @@ function surfside_kids_station_pairing_form($row) {
     if (!surfside_kids_station_access()) return;
     $id=(int)$row['id']; $record=surfside_kids_station_credential($id);
     $url=surfside_kids_dashboard_url('settings');
+    wp_enqueue_script('surfside-kids-station-pairing',plugins_url('assets/js/kids-station-pairing.js',dirname(__DIR__).'/surfside-tools.php'),array(),'1.0.0',true);
     ?>
     <details class="surfside-kids-equipment-entry">
         <summary>Station display pairing — <?php echo $record?'Configured':'Not configured'; ?></summary>
@@ -157,7 +162,8 @@ function surfside_kids_station_pairing_form($row) {
             <input type="hidden" name="surfside_kids_action" value="station_pair">
             <input type="hidden" name="station_id" value="<?php echo esc_attr($id); ?>">
             <label>Fresh station secret <input type="password" name="station_secret" minlength="64" maxlength="64" pattern="[0-9a-f]{64}" autocomplete="new-password" required></label>
-            <p class="surfside-staff-muted">Generate with <code>openssl rand -hex 32</code> and keep it securely for the tablet. Only its hash is stored. Do not put it in a URL or scan code.</p>
+            <button type="button" class="surfside-staff-button-secondary" data-kids-generate-secret>Generate secret</button>
+            <p class="surfside-staff-muted">Generate a fresh secret, copy it securely, then save. Enter it once on the intended kiosk. Replacing or revoking the credential invalidates its paired browser and QR codes. Never put the secret in a URL or scan code.</p>
             <button type="submit" class="surfside-staff-button-secondary"><?php echo $record?'Replace credential':'Pair station'; ?></button>
         </form>
         <?php if ($record) : ?>
