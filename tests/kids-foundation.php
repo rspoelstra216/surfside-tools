@@ -1890,3 +1890,45 @@ expect(surfside_kids_session_change(str_repeat('a',32),'1','close'),'session_den
 $role='kids-manager';
 expect(surfside_kids_dashboard_view('sessions'),'sessions','manager can access sessions');
 echo "Session window and authorization checks passed.\n";
+
+
+function wp_timezone() { return new DateTimeZone('America/New_York'); }
+class KidsSessionFixture {
+    public $prefix='fixture_';
+    public $last_error='';
+    public $rows=array();
+    public function suppress_errors($value) { return false; }
+    public function prepare($sql,...$args) { return array($sql,$args); }
+    public function get_results($sql,$mode) {
+        if (str_contains($sql,'_groups')) return array(array('id'=>1,'enabled'=>1));
+        return array_values($this->rows);
+    }
+    public function insert($table,$data) {
+        foreach ($this->rows as $row) if ($row['id']===$data['id'] || $row['occurrence_key']===$data['occurrence_key']) return false;
+        $this->rows[$data['id']]=$data; return 1;
+    }
+    public function get_row($query,$mode) {
+        $field=str_contains($query[0],'occurrence_key=')?'occurrence_key':'id';
+        foreach ($this->rows as $row) if ($row[$field]===$query[1][0]) return $row;
+        return null;
+    }
+    public function update($table,$data,$where) {
+        $row=$this->rows[$where['id']] ?? null;
+        if (!surfside_kids_family_values_match($row,$where)) return 0;
+        $this->rows[$where['id']]=array_replace($row,$data); return 1;
+    }
+}
+$wpdb=new KidsSessionFixture();
+$future=(new DateTimeImmutable('now',wp_timezone()))->modify('+2 days')->format('Y-m-d');
+$raw=array('name'=>'Test service','starts_at'=>$future.'T09:45','opens_at'=>$future.'T09:15','closes_at'=>$future.'T10:15','groups'=>array('1'));
+$id=str_repeat('a',32);
+expect(surfside_kids_session_create($id,$raw),'session_created','session persisted');
+expect(surfside_kids_session_create($id,$raw),'session_duplicate','same request not duplicated');
+expect(surfside_kids_session_create(str_repeat('b',32),$raw),'session_duplicate','same occurrence not duplicated');
+expect(count($wpdb->rows),1,'one durable occurrence');
+expect(surfside_kids_session_change($id,'1','open'),'session_saved','manual open persisted');
+expect(surfside_kids_session_change($id,'1','close'),'session_stale','stale form rejected');
+expect(surfside_kids_session_change($id,'2','close'),'session_saved','manual close persisted');
+expect(surfside_kids_session_change($id,'3','open'),'session_invalid','closed session not reopened');
+expect($wpdb->rows[$id]['state'],'closed','closed state retained');
+echo "Session creation and lifecycle fixture checks passed.\n";
