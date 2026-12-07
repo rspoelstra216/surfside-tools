@@ -150,6 +150,11 @@ jobs:
       - name: Test Surfside Kids foundation and access
         run: php tests/kids-foundation.php
 
+      - name: Test station QR display and local renderer
+        run: |
+          node --check assets/js/kids-station-display.js
+          node scripts/test-kids-station-display.js
+
       - name: Test front-end workspace navigation and search
         run: |
           php scripts/test-staff-workspace.php

@@ -150,6 +150,7 @@ function surfside_kids_station_pairing_form($row) {
     ?>
     <details class="surfside-kids-equipment-entry">
         <summary>Station display pairing — <?php echo $record?'Configured':'Not configured'; ?></summary>
+        <p><a href="<?php echo esc_url(surfside_kids_station_display_url()); ?>" target="_blank" rel="noopener noreferrer">Open station display</a> (opens a new tab)</p>
         <p class="surfside-staff-muted">Station ID: <?php echo esc_html((string)$id); ?>. This is a separate display credential, not a staff login. Scan completion is disabled during the preview.</p>
         <form method="post" action="<?php echo esc_url($url); ?>" autocomplete="off">
             <?php wp_nonce_field('surfside_kids_station_pair_'.$id,'surfside_kids_station_nonce'); ?>
