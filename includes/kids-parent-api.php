@@ -9,11 +9,7 @@ function surfside_kids_parent_uid_hash($claims) {
 }
 
 function surfside_kids_parent_test_allowed($claims) {
-    $uid=$claims['sub'] ?? null;
-    return surfside_kids_parent_uid_hash($claims)!==null &&
-        ($claims['email_verified'] ?? false)===true &&
-        defined('SURFSIDE_KIDS_PARENT_TEST_UIDS') && is_array(SURFSIDE_KIDS_PARENT_TEST_UIDS) &&
-        in_array($uid,SURFSIDE_KIDS_PARENT_TEST_UIDS,true);
+    return surfside_kids_parent_preview_reason($claims)==='identity_allowed';
 }
 
 function surfside_kids_parent_error($code,$status) {
@@ -31,7 +27,9 @@ function surfside_kids_parent_identity($request) {
     // Reuse the existing project-pinned Firebase signature and expiry verifier.
     $claims=surfside_tools_verify_firebase_id_token($parts[1]);
     if (is_wp_error($claims) || !is_array($claims)) return surfside_kids_parent_error('auth',401);
-    if (!surfside_kids_parent_test_allowed($claims)) return surfside_kids_parent_error('denied',403);
+    $reason=surfside_kids_parent_preview_reason($claims);
+    surfside_kids_parent_diagnostic_context($request,$reason);
+    if ($reason!=='identity_allowed') return surfside_kids_parent_error('denied',403);
     return $claims;
 }
 
@@ -202,5 +200,6 @@ add_filter('rest_post_dispatch',function($response,$server,$request){
         $response->header('Pragma','no-cache');
         $response->header('Vary','Authorization',false);
     }
+    surfside_kids_parent_diagnostic_finish($response,$request);
     return $response;
 },10,3);
