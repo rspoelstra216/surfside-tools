@@ -922,6 +922,53 @@ $wpdb->missing_column=true;
 expect(surfside_kids_verify_schema(),false,'missing child column fails upgrade');
 echo "Family storage checks passed.\n";
 
+// v15 explicit upgrade: dbDelta does not convert existing storage engines.
+// Simulate per-table engine metadata and the bounded legacy-table conversion.
+class KidsConfigurationEngineFixture extends KidsFamilySchemaFixture {
+    public $engines=array();
+    public $alters=array();
+    public $fail_conversion=false;
+    public function get_var($query) {
+        return array_key_exists($query,$this->engines)?$this->engines[$query]:'InnoDB';
+    }
+    public function query($sql) {
+        $this->alters[]=$sql;
+        if (!preg_match('/\AALTER TABLE (fixture_surfside_kids_(?:groups|stations)) ENGINE=InnoDB\z/',$sql,$parts) || $this->fail_conversion) return false;
+        $this->engines[$parts[1]]='InnoDB';
+        return 1;
+    }
+}
+$wpdb=new KidsConfigurationEngineFixture();
+$failure=null;
+$tables=surfside_kids_table_names();
+$wpdb->engines[$tables['groups']]='MyISAM';
+$wpdb->engines[$tables['stations']]='MyISAM';
+expect(surfside_kids_verify_schema($failure),false,'legacy group engine fails verification');
+expect($failure,'engine_required:groups','diagnostic identifies group storage engine');
+expect(surfside_kids_upgrade_configuration_engines($failure),true,'explicit upgrade converts legacy configuration');
+expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB'),'only two permitted plugin tables converted');
+expect(surfside_kids_verify_schema($failure),true,'v15 verified after conversion');
+expect($failure,null,'verification clears previous diagnostic');
+expect(surfside_kids_upgrade_configuration_engines($failure),true,'retry is safe');
+expect(count($wpdb->alters),2,'no redundant engine conversions');
+$wpdb->engines[$wpdb->options]='MyISAM';
+expect(surfside_kids_verify_schema($failure),false,'nontransactional WordPress options fail closed');
+expect($failure,'engine_required:options','core storage failure identified');
+expect(count($wpdb->alters),2,'core table never altered');
+$wpdb->engines[$wpdb->options]='InnoDB';
+$wpdb->engines[$tables['stations']]='MyISAM';
+$wpdb->fail_conversion=true;
+expect(surfside_kids_upgrade_configuration_engines($failure),false,'conversion failure blocks upgrade');
+expect($failure,'engine_conversion:stations','conversion diagnostic identifies station table');
+$wpdb->fail_conversion=false;
+$wpdb->engines[$tables['stations']]=null;
+expect(surfside_kids_upgrade_configuration_engines($failure),false,'unknown engine fails closed');
+expect($failure,'engine_unreadable:stations','unknown engine diagnostic');
+expect(str_contains(surfside_kids_schema_failure_notice('engine_required:options'),'WordPress options table'),true,'bounded administrator message');
+expect(surfside_kids_schema_failure_notice('engine_required:unknown_table'),'','unknown diagnostic suppressed');
+echo "Schema v15 engine migration and diagnostic checks passed.\n";
+
+
 
 // Family registration uses new test-only households with durable creator attribution.
 function get_current_user_id() { return $GLOBALS['family_actor'] ?? 0; }
