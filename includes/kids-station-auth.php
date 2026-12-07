@@ -21,32 +21,89 @@ function surfside_kids_station_credential_key($id) {
     return 'surfside_kids_station_credential_'.$id;
 }
 
-function surfside_kids_station_credential($id) {
+function surfside_kids_station_credential_valid($record) {
+    return is_array($record) && is_string($record['digest'] ?? null) &&
+        preg_match('/\A[0-9a-f]{64}\z/',$record['digest']) &&
+        is_string($record['generation'] ?? null) &&
+        preg_match('/\A[0-9a-f]{32}\z/',$record['generation']);
+}
+
+function surfside_kids_station_credential_row($id,$marker=null) {
     if (!is_int($id) || $id<1) return null;
-    $record=get_option(surfside_kids_station_credential_key($id),false);
-    if (!is_array($record) || !is_string($record['digest'] ?? null) || !preg_match('/\A[0-9a-f]{64}\z/',$record['digest']) ||
-        !is_string($record['generation'] ?? null) || !preg_match('/\A[0-9a-f]{32}\z/',$record['generation'])) return null;
-    return $record;
+    global $wpdb;
+    $table=surfside_kids_table_names()['station_credentials'];
+    $sql="SELECT digest,generation FROM $table WHERE station_id=%d";
+    $query=$marker===null?$wpdb->prepare($sql,$id):
+        $wpdb->prepare($sql.' AND @surfside_kids_registration=%s FOR UPDATE',$id,$marker);
+    $row=$wpdb->get_row($query,ARRAY_A);
+    return $wpdb->last_error?null:$row;
+}
+
+function surfside_kids_station_credential($id) {
+    $record=surfside_kids_station_credential_row($id);
+    return surfside_kids_station_credential_valid($record)?$record:null;
+}
+
+/** Explicit version upgrade only. Copy legacy generation and digest without
+ * overwriting any existing canonical row, including a revoked tombstone.
+ * Never fall back to the old option after migration. Browser cookie binding
+ * continues to work because its existing generation and digest are unchanged.
+ */
+function surfside_kids_migrate_station_credentials(&$failure) {
+    global $wpdb;
+    $tables=surfside_kids_table_names();
+    $ids=$wpdb->get_col("SELECT id FROM {$tables['stations']} ORDER BY id LIMIT 101");
+    if ($wpdb->last_error || !is_array($ids) || count($ids)>100)
+        return surfside_kids_schema_failure($failure,'station_credentials','migration');
+    foreach ($ids as $value) {
+        $id=(int)$value;
+        if ($id<1) return surfside_kids_schema_failure($failure,'station_credentials','migration');
+        $existing=surfside_kids_station_credential_row($id);
+        if ($wpdb->last_error) return surfside_kids_schema_failure($failure,'station_credentials','migration');
+        if ($existing!==null) {
+            if (surfside_kids_station_credential_valid($existing) ||
+                ($existing['digest']===null && $existing['generation']===null)) continue;
+            return surfside_kids_schema_failure($failure,'station_credentials','migration');
+        }
+        $raw=$wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",surfside_kids_station_credential_key($id)));
+        if ($wpdb->last_error) return surfside_kids_schema_failure($failure,'station_credentials','migration');
+        $record=$raw===null?null:@unserialize($raw,array('allowed_classes'=>false));
+        if ($raw!==null && !surfside_kids_station_credential_valid($record))
+            return surfside_kids_schema_failure($failure,'station_credentials','migration');
+        $table=$tables['station_credentials'];
+        $sql=$record===null?
+            $wpdb->prepare("INSERT INTO $table (station_id,digest,generation) VALUES (%d,NULL,NULL) ON DUPLICATE KEY UPDATE station_id=station_id",$id):
+            $wpdb->prepare("INSERT INTO $table (station_id,digest,generation) VALUES (%d,%s,%s) ON DUPLICATE KEY UPDATE station_id=station_id",$id,$record['digest'],$record['generation']);
+        if ($wpdb->query($sql)===false) return surfside_kids_schema_failure($failure,'station_credentials','migration');
+        $saved=surfside_kids_station_credential_row($id);
+        if (!$saved || ($record!==null?$saved!==$record:($saved['digest']!==null || $saved['generation']!==null)))
+            return surfside_kids_schema_failure($failure,'station_credentials','migration');
+    }
+    return true;
 }
 
 function surfside_kids_station_pair($id,$secret) {
     if (!surfside_kids_station_access()) return 'station_denied';
     if (!is_string($secret) || !preg_match('/\A[0-9a-f]{64}\z/',$secret) || !surfside_kids_station_record($id)) return 'station_invalid';
     $previous=surfside_kids_station_credential($id);
+    global $wpdb;
+    if ($wpdb->last_error) return 'station_failed';
     $digest=hash('sha256',$secret);
     if ($previous && hash_equals($previous['digest'],$digest)) return 'station_fresh';
     $record=array('digest'=>$digest,'generation'=>bin2hex(random_bytes(16)));
-    $key=surfside_kids_station_credential_key($id);
-    update_option($key,$record,false);
-    return get_option($key,false)===$record?'station_paired':'station_failed';
+    $table=surfside_kids_table_names()['station_credentials'];
+    if ($wpdb->query($wpdb->prepare("INSERT INTO $table (station_id,digest,generation) VALUES (%d,%s,%s) ON DUPLICATE KEY UPDATE digest=VALUES(digest),generation=VALUES(generation)",$id,$record['digest'],$record['generation']))===false) return 'station_failed';
+    return surfside_kids_station_credential($id)===$record?'station_paired':'station_failed';
 }
 
 function surfside_kids_station_revoke($id) {
     if (!surfside_kids_station_access()) return 'station_denied';
     if (!surfside_kids_station_record($id)) return 'station_invalid';
-    $key=surfside_kids_station_credential_key($id);
-    delete_option($key);
-    return get_option($key,false)===false?'station_revoked':'station_failed';
+    global $wpdb;
+    $table=surfside_kids_table_names()['station_credentials'];
+    if ($wpdb->query($wpdb->prepare("INSERT INTO $table (station_id,digest,generation) VALUES (%d,NULL,NULL) ON DUPLICATE KEY UPDATE digest=NULL,generation=NULL",$id))===false) return 'station_failed';
+    $saved=surfside_kids_station_credential_row($id);
+    return $saved===array('digest'=>null,'generation'=>null)?'station_revoked':'station_failed';
 }
 
 function surfside_kids_station_error($status=401) {
