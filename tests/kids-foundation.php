@@ -2593,3 +2593,24 @@ expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($
 surfside_kids_register_completion_route();
 expect($routes['surfside/v1/kids-family/checkin/complete']['methods'],'POST','completion POST only');
 echo "Station-authorized completion checks passed.\n";
+
+// Health reporting is scoped, read-only and independent of dispatch.
+$health_printers=array(
+    array('printer_id'=>'kids-printer-1','profile'=>'ql1110-dk1247','enabled'=>true),
+    array('printer_id'=>'kids-printer-2','profile'=>'ql820nwbc-dk1234','enabled'=>true),
+);
+$health_row=array('printer_id'=>'kids-printer-2','profile'=>'ql820nwbc-dk1234',
+    'monitoring'=>'responding','blockers'=>array());
+$health_report=array('protocol_version'=>1,'printers'=>array($health_row));
+expect(surfside_kids_validate_health_report($health_report,$health_printers),
+    array('kids-printer-2'=>array('profile'=>'ql820nwbc-dk1234','monitoring'=>'responding','blockers'=>array())),
+    'candidate health accepted');
+$health_report['printers'][0]['monitoring']='unavailable';
+expect(surfside_kids_validate_health_report($health_report,$health_printers),null,'unavailable needs blocker');
+$health_report['printers'][0]['blockers']=array('ipp_unavailable');
+expect(surfside_kids_validate_health_report($health_report,$health_printers)['kids-printer-2']['monitoring'],
+    'unavailable','candidate unavailable accepted');
+expect(surfside_kids_validate_health_report($health_report,array($health_printers[0])),null,'unscoped candidate denied');
+$health_report['printers'][0]['profile']='ql1110-dk1247';
+expect(surfside_kids_validate_health_report($health_report,$health_printers),null,'profile mismatch denied');
+echo "Two-model health checks passed.\n";
