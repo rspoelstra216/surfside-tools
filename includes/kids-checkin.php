@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 16;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 17;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -50,6 +50,7 @@ function surfside_kids_table_names() {
         'station_credentials' => $wpdb->prefix . 'surfside_kids_station_credentials',
         'printers' => $wpdb->prefix . 'surfside_kids_printers',
         'print_jobs' => $wpdb->prefix . 'surfside_kids_print_jobs',
+        'print_intents' => $wpdb->prefix . 'surfside_kids_print_intents',
         'sessions' => $wpdb->prefix . 'surfside_kids_sessions',
         'session_claims' => $wpdb->prefix . 'surfside_kids_session_claims',
         'attendance' => $wpdb->prefix . 'surfside_kids_attendance',
@@ -102,7 +103,7 @@ function surfside_kids_schema_sql() {
             enabled tinyint(1) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug)
-        ) $collate;",
+        ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$tables['sessions']} (
             id char(32) NOT NULL,
             occurrence_key char(64) NOT NULL,
@@ -147,6 +148,23 @@ function surfside_kids_schema_sql() {
             PRIMARY KEY  (session_id,child_id),
             KEY family_session (family_id,session_id),
             KEY session_group (session_id,group_id)
+        ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$tables['print_intents']} (
+            id char(32) NOT NULL,
+            session_id char(32) NOT NULL,
+            family_id char(32) NOT NULL,
+            station_id bigint(20) unsigned NOT NULL,
+            printer_id bigint(20) unsigned DEFAULT NULL,
+            printer_slug varchar(64) DEFAULT NULL,
+            profile varchar(64) DEFAULT NULL,
+            child_ids text NOT NULL,
+            guardian_tag tinyint(1) unsigned NOT NULL,
+            label_count smallint(5) unsigned NOT NULL,
+            state varchar(24) NOT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            KEY session_family (session_id,family_id),
+            KEY printer_state (printer_id,state)
         ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$tables['print_jobs']} (
             job_id char(32) NOT NULL,
@@ -203,13 +221,13 @@ function surfside_kids_schema_engine($table) {
     return !$wpdb->last_error && is_string($engine) && $engine!=='' ? $engine : null;
 }
 
-/** Explicit upgrade only. Convert the two legacy plugin-owned configuration tables
- * required for v15 locking, never WordPress core tables or unrelated plugin tables.
+/** Explicit upgrade only. Convert the legacy plugin-owned configuration tables
+ * required for transactional locking, never WordPress core tables or unrelated plugin tables.
  */
 function surfside_kids_upgrade_configuration_engines(&$failure) {
     global $wpdb;
     $tables=surfside_kids_table_names();
-    foreach (array('groups','stations') as $key) {
+    foreach (array('groups','stations','printers') as $key) {
         $table=$tables[$key];
         $engine=surfside_kids_schema_engine($table);
         if ($engine===null) return surfside_kids_schema_failure($failure,$key,'engine_unreadable');
@@ -233,6 +251,7 @@ function surfside_kids_verify_schema(&$failure=null) {
         'sessions' => array('id','occurrence_key','name','starts_at','opens_at','closes_at','group_ids','state','revision','created_by_user_id','updated_by_user_id','created_at','updated_at'),
         'session_claims' => array('session_id','family_id','security_code','is_test','created_at'),
         'attendance' => array('session_id','child_id','family_id','group_id','guardian_id','actor_firebase_hash','station_id','guardian_tag_requested','is_test','requires_label','requires_guardian_pickup','state','checked_in_at'),
+        'print_intents' => array('id','session_id','family_id','station_id','printer_id','printer_slug','profile','child_ids','guardian_tag','label_count','state','created_at'),
         'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
     ), surfside_kids_family_schema_columns());
     $family_keys = surfside_kids_family_primary_keys();
@@ -263,9 +282,10 @@ function surfside_kids_verify_schema(&$failure=null) {
             if (strcasecmp($engine,'InnoDB')!==0) return surfside_kids_schema_failure($failure,$key,'engine_required');
             continue;
         }
-        if (in_array($key,array('sessions','session_claims','attendance','station_credentials'),true)) {
+        if (in_array($key,array('sessions','session_claims','attendance','station_credentials','print_intents'),true)) {
             $primary=array('sessions'=>array(1=>'id'),'session_claims'=>array(1=>'session_id',2=>'family_id'),
-                'attendance'=>array(1=>'session_id',2=>'child_id'),'station_credentials'=>array(1=>'station_id'));
+                'attendance'=>array(1=>'session_id',2=>'child_id'),'station_credentials'=>array(1=>'station_id'),
+                'print_intents'=>array(1=>'id'));
             if (($unique['PRIMARY'] ?? array()) !== $primary[$key]) return surfside_kids_schema_failure($failure,$key,'indexes');
             if ($key==='sessions' && ($unique['occurrence_key'] ?? array()) !== array(1=>'occurrence_key')) return surfside_kids_schema_failure($failure,$key,'indexes');
             if ($key==='session_claims' && ($unique['session_code'] ?? array()) !== array(1=>'session_id',2=>'security_code')) return surfside_kids_schema_failure($failure,$key,'indexes');
@@ -282,7 +302,7 @@ function surfside_kids_verify_schema(&$failure=null) {
                 ($unique['claim_id'] ?? array()) !== array(1 => 'claim_id')) return surfside_kids_schema_failure($failure,$key,'indexes');
             continue;
         }
-        if (in_array($key,array('groups','stations'),true)) {
+        if (in_array($key,array('groups','stations','printers'),true)) {
             $engine=surfside_kids_schema_engine($table);
 
             if ($engine===null) return surfside_kids_schema_failure($failure,$key,'engine_unreadable');
