@@ -119,7 +119,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_session_') || str_starts_with($action, 'surfside_kids_family_edit_') || str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_station_') || str_starts_with($action, 'surfside_kids_session_') || str_starts_with($action, 'surfside_kids_family_edit_') || str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -2191,3 +2191,86 @@ foreach ($wpdb->rows['fixture_surfside_kids_parent_accounts'] as &$binding) if (
 unset($binding);
 expect(is_wp_error(surfside_kids_parent_checkin_options($hash_a)),true,'revoked account denied');
 echo "Parent check-in preparation checks passed.\n";
+
+
+// Station display authorization: independent machine credential, rotating signed tokens.
+function wp_salt($scheme='auth') { return 'synthetic-site-signing-key-not-a-production-secret-'.$scheme; }
+class KidsStationFixture {
+    public $prefix='fixture_';
+    public $last_error='';
+    public $reads=0;
+    public $rows=array();
+    public function prepare($sql,...$args) { return array($sql,$args); }
+    public function get_row($query,$mode) {
+        $this->reads++;
+        return $this->rows[$query[1][0]] ?? null;
+    }
+}
+class KidsStationRequest extends KidsHeartbeatRequest {
+    public function get_route() { return SURFSIDE_KIDS_STATION_QR_ROUTE; }
+}
+$wpdb=new KidsStationFixture();
+$wpdb->rows=array(
+    1=>array('id'=>1,'slug'=>'test-one','name'=>'Station One','location'=>'Lobby','enabled'=>1,'mode'=>'qr_only','printer_id'=>1),
+    2=>array('id'=>2,'slug'=>'test-two','name'=>'Station Two','location'=>'Nursery','enabled'=>1,'mode'=>'interactive','printer_id'=>2));
+$secret=str_repeat('a',64); $second=str_repeat('b',64); $replacement=str_repeat('c',64);
+$role='kids-volunteer'; $logged_in=true; $ssl=true;
+expect(surfside_kids_station_pair(1,$secret),'station_denied','volunteer cannot pair station');
+expect($wpdb->reads,0,'denied pairing never reads station');
+$role='kids-manager';
+$_POST=array('station_id'=>'1','station_secret'=>$secret,'surfside_kids_station_nonce'=>'invalid');
+try {
+    surfside_kids_handle_station_credential('station_pair');
+    throw new LogicException('Invalid nonce accepted');
+} catch (RuntimeException $e) { expect($e->getMessage(),'403','station pairing nonce required'); }
+expect(surfside_kids_station_pair(99,$secret),'station_invalid','unregistered station denied');
+expect(surfside_kids_station_pair(1,'invalid'),'station_invalid','malformed secret denied');
+expect(surfside_kids_station_pair(1,$secret),'station_paired','manager pairs station');
+expect(surfside_kids_station_pair(2,$second),'station_paired','independent second station');
+$credential=surfside_kids_station_credential(1);
+expect($credential['digest'],hash('sha256',$secret),'only credential digest stored');
+expect(str_contains(json_encode($credential),$secret),false,'no plaintext station secret stored');
+expect(surfside_kids_station_pair(1,$secret),'station_fresh','same secret replacement rejected');
+$now=1800000000;
+$scan=surfside_kids_station_scan_token(1,$credential['generation'],$now);
+expect(surfside_kids_station_scan_token(1,$credential['generation'],$now+29),$scan,'same thirty-second slot stable');
+expect(surfside_kids_station_scan_token(1,$credential['generation'],$now+30)!==$scan,true,'next slot rotates token');
+expect(surfside_kids_station_scan_validate($scan,$now)['id'],1,'valid station token');
+expect(surfside_kids_station_scan_validate($scan,$now+59)['id'],1,'bounded previous-slot grace');
+expect(is_wp_error(surfside_kids_station_scan_validate($scan,$now+60)),true,'expired token rejected');
+expect(is_wp_error(surfside_kids_station_scan_validate($scan,$now-1)),true,'future token rejected');
+expect(is_wp_error(surfside_kids_station_scan_validate(str_replace('v1.1.','v1.2.',$scan),$now)),true,'station substitution rejected');
+expect(is_wp_error(surfside_kids_station_scan_validate(substr($scan,0,-1).(substr($scan,-1)==='a'?'b':'a'),$now)),true,'tampered signature rejected');
+$logged_in=false; $role='disabled';
+$req=new KidsStationRequest('Bearer 1.'.$secret);
+expect(surfside_kids_station_qr_permission($req),true,'station needs no staff login');
+$reply=surfside_kids_station_qr($req);
+expect($reply['station_id'],'1','station credential scope');
+expect($reply['completion_enabled'],false,'completion unavailable');
+expect(surfside_kids_station_scan_validate($reply['scan_token'])['id'],1,'issued token validates');
+expect(isset($reply['digest']) || isset($reply['generation']) || isset($reply['printer_id']),false,'no credential or printer metadata exposed');
+expect(is_wp_error(surfside_kids_station_qr(new KidsStationRequest('Bearer 2.'.$secret))),true,'secret cannot authorize another station');
+expect(is_wp_error(surfside_kids_station_qr(new KidsStationRequest('Bearer '.$secret))),true,'printer token format not accepted');
+expect(is_wp_error(surfside_kids_station_qr(new KidsStationRequest('Bearer 1.'.$secret,'{"protocol_version":2}'))),true,'strict protocol version');
+$wpdb->rows[1]['enabled']=0;
+expect(is_wp_error(surfside_kids_station_qr($req)),true,'disabled station cannot issue QR');
+expect(is_wp_error(surfside_kids_station_scan_validate($scan,$now)),true,'disabled station cannot validate QR');
+$wpdb->rows[1]['enabled']=1;
+$ssl=false;
+expect(is_wp_error(surfside_kids_station_qr($req)),true,'HTTPS required to issue');
+expect(is_wp_error(surfside_kids_station_scan_validate($scan,$now)),true,'HTTPS required to validate');
+$ssl=true;
+$logged_in=true; $role='kids-manager';
+expect(surfside_kids_station_pair(1,$replacement),'station_paired','replacement succeeds');
+expect(is_wp_error(surfside_kids_station_qr($req)),true,'old station credential revoked by replacement');
+expect(is_wp_error(surfside_kids_station_scan_validate($scan,$now)),true,'replacement invalidates earlier code');
+expect(surfside_kids_station_qr_permission(new KidsStationRequest('Bearer 2.'.$second)),true,'second station unaffected');
+expect(surfside_kids_station_revoke(1),'station_revoked','revoke station pairing');
+expect(is_wp_error(surfside_kids_station_qr(new KidsStationRequest('Bearer 1.'.$replacement))),true,'revoked station cannot issue');
+surfside_kids_register_station_routes();
+expect($routes['surfside/v1/kids-station/qr']['methods'],'POST','station endpoint POST only');
+expect($routes['surfside/v1/kids-station/qr']['permission_callback'],'surfside_kids_station_qr_permission','station endpoint authenticated');
+$response=surfside_kids_station_no_cache(new KidsHeartbeatResponse(),null,new KidsStationRequest());
+expect($response->headers['Cache-Control'],'private, no-store, max-age=0','station QR never cached');
+expect($response->headers['Vary'],'Authorization','credential-specific response');
+echo "Station pairing and rotating scan token checks passed.\n";
