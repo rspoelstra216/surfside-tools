@@ -244,7 +244,7 @@ function surfside_kids_test_print_form($printers) {
 
 function surfside_kids_print_queue_panel($notice = '') {
     if (!surfside_kids_can_manage()) return;
-    $printers = surfside_kids_test_printers();
+    $printers = surfside_kids_test_printers('live_test');
     $jobs = surfside_kids_recent_print_jobs();
     $all = surfside_kids_equipment_rows('printers');
     $record = surfside_kids_print_service_credential();
