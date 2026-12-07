@@ -74,9 +74,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 14;
 expect(surfside_kids_operational(), false, 'schema v14 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 15;
 expect(surfside_kids_operational(), false, 'schema v15 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 17;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 16;
+expect(surfside_kids_operational(), false, 'schema v16 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = SURFSIDE_KIDS_SCHEMA_VERSION + 1;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = SURFSIDE_KIDS_SCHEMA_VERSION;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -1003,7 +1005,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v16 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v17 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -1040,7 +1042,7 @@ expect(surfside_kids_verify_schema($failure),false,'legacy group engine fails ve
 expect($failure,'engine_required:groups','diagnostic identifies group storage engine');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'explicit upgrade converts legacy configuration');
 expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB','ALTER TABLE '.$tables['printers'].' ENGINE=InnoDB'),'only permitted plugin tables converted');
-expect(surfside_kids_verify_schema($failure),true,'v16 verified after conversion');
+expect(surfside_kids_verify_schema($failure),true,'v17 verified after conversion');
 expect($failure,null,'verification clears previous diagnostic');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'retry is safe');
 expect(count($wpdb->alters),3,'no redundant engine conversions');
