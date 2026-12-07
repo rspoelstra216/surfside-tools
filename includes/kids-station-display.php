@@ -26,9 +26,9 @@ function surfside_kids_station_display_document() {
         exit;
     }
     status_header(200);
-    $css=plugins_url('../assets/css/kids-station-display.css',__FILE__);
-    $qr=plugins_url('../assets/js/vendor/qrcode-generator.js',__FILE__);
-    $script=plugins_url('../assets/js/kids-station-display.js',__FILE__);
+    $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
+    $qr=plugins_url('assets/js/vendor/qrcode-generator.js',dirname(__DIR__).'/surfside-tools.php');
+    $script=plugins_url('assets/js/kids-station-display.js',dirname(__DIR__).'/surfside-tools.php');
     ?>
 <!doctype html>
 <html lang="en">
