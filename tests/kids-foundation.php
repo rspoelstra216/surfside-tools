@@ -809,6 +809,49 @@ expect(surfside_kids_live_start_receive($start_request)['send_granted'],false,'c
 $next_live=str_repeat('4',32);
 expect(surfside_kids_queue_test_print($next_live,1,'live_test'),'print_live_queued','fresh separate physical test allowed');
 expect(surfside_kids_cancel_live_test($next_live),'print_cancelled','queued physical test can be cancelled before sending');
+
+// Both live-test printers can have separate active jobs, and profile changes
+// cannot authorize transmission of an already claimed job.
+$wpdb->rows['printers'][2]['profile']='ql820nwbc-dk1234';
+expect(array_column(surfside_kids_test_printers('live_test'),'id'),array(1,2),'both live test profiles offered');
+expect(array_column(surfside_kids_test_printers(),'id'),array(1),'legacy tests still development only');
+expect(surfside_kids_set_print_service_credential($token,array('kids-printer-1','kids-printer-2')),'service_saved','dual scope');
+$dual_a=str_repeat('5',32);
+$dual_b=str_repeat('6',32);
+$dual_ca=str_repeat('7',32);
+$dual_cb=str_repeat('8',32);
+expect(surfside_kids_queue_test_print($dual_a,1,'live_test'),'print_live_queued','development printer queued');
+expect(surfside_kids_queue_test_print($dual_b,2,'live_test'),'print_live_queued','candidate printer queued independently');
+expect(surfside_kids_queue_test_print(str_repeat('9',32),2,'live_test'),'print_busy','candidate printer still exclusive');
+$dual_claim_a=array('protocol_version'=>1,'printer_id'=>'kids-printer-1','claim_id'=>$dual_ca);
+$dual_claim_b=array('protocol_version'=>1,'printer_id'=>'kids-printer-2','claim_id'=>$dual_cb);
+expect(surfside_kids_live_claim_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($dual_claim_a)))['job']['job_id'],$dual_a,'first claim routed correctly');
+expect(surfside_kids_live_claim_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($dual_claim_b)))['job']['profile'],'ql820nwbc-dk1234','candidate claim profile');
+surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$token));
+$dual_ready=array('protocol_version'=>1,'printers'=>array(
+    array('printer_id'=>'kids-printer-1','profile'=>'ql1110-dk1247','monitoring'=>'responding','blockers'=>array()),
+    array('printer_id'=>'kids-printer-2','profile'=>'ql820nwbc-dk1234','monitoring'=>'responding','blockers'=>array())
+));
+surfside_kids_print_health_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($dual_ready)));
+$dual_start_a=array_merge($dual_claim_a,array('job_id'=>$dual_a));
+$dual_start_b=array_merge($dual_claim_b,array('job_id'=>$dual_b));
+$dual_req_b=new KidsHeartbeatRequest('Bearer '.$token,json_encode($dual_start_b));
+$wpdb->rows['printers'][2]['profile']='ql1110-dk1247';
+expect(surfside_kids_live_start_receive($dual_req_b)->data['status'],409,'claimed profile change blocks send');
+$wpdb->rows['printers'][2]['profile']='ql820nwbc-dk1234';
+expect(surfside_kids_live_start_receive($dual_req_b)['send_granted'],true,'candidate receives explicit send grant');
+expect(surfside_kids_live_start_receive($dual_req_b)['send_granted'],false,'candidate grant not replayed');
+expect(surfside_kids_live_start_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($dual_start_a)))['send_granted'],true,'other printer receives independent grant');
+foreach (array($dual_start_a,$dual_start_b) as $dual_start) {
+    $dual_evidence=$evidence;
+    $dual_evidence['ipp_job_name']='surfside-'.$dual_start['claim_id'];
+    $dual_result=array_merge($dual_start,array('outcome'=>'completed','evidence'=>$dual_evidence));
+    expect(surfside_kids_live_result_receive(new KidsHeartbeatRequest('Bearer '.$token,json_encode($dual_result)))['job']['state'],'completed','each printer completes its own job');
+}
+// Restore fixture scope and profile for subsequent unrelated checks.
+$wpdb->rows['printers'][2]['profile']='ql1110-dk1247';
+expect(surfside_kids_set_print_service_credential($new_token,array('kids-printer-1')),'service_saved','restore fixture pairing');
+
 echo "Live test contract checks passed.\n";
 
 expect(surfside_kids_print_job_display(array('kind'=>'live_test','state'=>'completed')),array('status'=>'Completed','kind'=>'Test print'),'concise live completion');
