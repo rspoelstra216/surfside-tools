@@ -121,3 +121,136 @@ function surfside_kids_parent_update($hash,$raw) {
         $wpdb->suppress_errors($old);
     }
 }
+
+/** Full-household management is deliberately required for additions in this preview.
+ * Never return the internal roster or an explanation of hidden children to the caller.
+ */
+function surfside_kids_parent_member_context($hash) {
+    global $wpdb;
+    $t=surfside_kids_family_table_names();
+    $ctx=surfside_kids_parent_safety_context($hash);
+    if ($ctx===null) return null;
+    $family=$ctx['account']['family_id'];
+    $rows=$wpdb->get_results($wpdb->prepare("SELECT child_id FROM {$t['family_children']} WHERE family_id=%s ORDER BY child_id LIMIT 101",$family),ARRAY_A);
+    if ($wpdb->last_error || !is_array($rows) || !$rows || count($rows)>100) return null;
+    $all=array_column($rows,'child_id');
+    $visible=array_column($ctx['parent']['children'],'id');
+    sort($all); sort($visible);
+    if ($all!==$visible) return null;
+    // Shared guardians and shared children are not supported in this milestone.
+    $guardians=array_column($ctx['guardians'],'id');
+    $eligible=$ctx['safety']['guardians'];
+    sort($guardians); sort($eligible);
+    if ($guardians!==$eligible) return null;
+    $view=surfside_kids_parent_safety_view($ctx);
+    $ctx['member_revision']=surfside_kids_family_revision(array($ctx['guardians'],$ctx['parent']['children'],$view['children']));
+    return $ctx;
+}
+
+function surfside_kids_parent_member_options($hash) {
+    $ctx=surfside_kids_parent_member_context($hash);
+    if ($ctx===null) return surfside_kids_parent_error('denied',403);
+    return array('revision'=>$ctx['member_revision'],'can_add_child'=>count($ctx['parent']['children'])<100,
+        'can_add_guardian'=>count($ctx['guardians'])<100);
+}
+
+function surfside_kids_parent_member_fields($raw) {
+    if (!is_array($raw) || ($raw['confirm_test_data'] ?? false)!==true || ($raw['confirm_authority'] ?? false)!==true ||
+        !is_array($raw['profile'] ?? null) || !is_string($raw['revision'] ?? null) ||
+        !preg_match('/\A[0-9a-f]{64}\z/',$raw['revision'])) return null;
+    $action=$raw['action'] ?? null;
+    if ($action==='add_guardian') return surfside_kids_guardian_fields($raw['profile']);
+    if ($action!=='add_child' || !in_array($raw['profile']['relationship'] ?? null,array('Mother','Father','Legal guardian'),true)) return null;
+    $fields=surfside_kids_child_fields($raw['profile']);
+    return $fields===null ? null : $fields+array('relationship'=>$raw['profile']['relationship']);
+}
+
+function surfside_kids_parent_member_add($hash,$raw) {
+    $fields=surfside_kids_parent_member_fields($raw);
+    if ($fields===null) return surfside_kids_parent_error('invalid',400);
+    $adult=$raw['action']==='add_guardian';
+    global $wpdb;
+    $t=surfside_kids_family_table_names();
+    $old=$wpdb->suppress_errors(true); $transaction=false;
+    try {
+        $account=surfside_kids_parent_account($hash);
+        if ($wpdb->last_error || !$account || $account['state']!=='active') return surfside_kids_parent_error('denied',403);
+        $family=$account['family_id']; $self=$account['guardian_id'];
+        if (!surfside_kids_family_id_valid($family) || !surfside_kids_family_id_valid($self)) return surfside_kids_parent_error('denied',403);
+        $marker=bin2hex(random_bytes(16));
+        if ($wpdb->query($wpdb->prepare('SET @surfside_kids_registration = %s',$marker))===false ||
+            $wpdb->query('START TRANSACTION')===false) return surfside_kids_parent_error('failed',503);
+        $transaction=true;
+        $locked=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$t['families']} WHERE id=%s AND is_test=1 AND @surfside_kids_registration=%s FOR UPDATE",$family,$marker));
+        if ($wpdb->last_error || $locked!==$family) return surfside_kids_parent_error('denied',403);
+        $bound=$wpdb->get_row($wpdb->prepare("SELECT uid_hash,family_id,guardian_id,state FROM {$t['parent_accounts']} WHERE uid_hash=%s FOR UPDATE",$hash),ARRAY_A);
+        if ($wpdb->last_error || $bound!==$account ||
+            !surfside_kids_family_exclusive_member($t['family_guardians'],'guardian_id',$self,$family)) return surfside_kids_parent_error('denied',403);
+        $ctx=surfside_kids_parent_member_context($hash);
+        if ($ctx===null || $ctx['account']!==$account) return surfside_kids_parent_error('denied',403);
+        if (!hash_equals($ctx['member_revision'],$raw['revision'])) return surfside_kids_parent_error('stale',409);
+        foreach ($ctx['parent']['children'] as $child)
+            if (!surfside_kids_family_exclusive_member($t['family_children'],'child_id',$child['id'],$family)) return surfside_kids_parent_error('denied',403);
+        if ($adult) {
+            if (count($ctx['guardians'])>=100 || !surfside_kids_safety_guardian_name_available($ctx,'',$fields))
+                return surfside_kids_parent_error('invalid',400);
+        } else {
+            if (count($ctx['parent']['children'])>=100) return surfside_kids_parent_error('invalid',400);
+            foreach ($ctx['parent']['children'] as $child)
+                if (strcasecmp(trim($child['first_name'].' '.$child['last_name']),trim($fields['first_name'].' '.$fields['last_name']))===0)
+                    return surfside_kids_parent_error('invalid',400);
+            if ($fields['preferred_group_id']!==null &&
+                !in_array($fields['preferred_group_id'],array_map('intval',array_column($ctx['parent']['groups'],'id')),true))
+                return surfside_kids_parent_error('invalid',400);
+        }
+        $id=bin2hex(random_bytes(16)); $now=gmdate('Y-m-d H:i:s');
+        $times=array('created_at'=>$now,'updated_at'=>$now);
+        $actor=array('actor_user_id'=>0,'actor_firebase_hash'=>$hash,'recorded_at'=>$now);
+        if ($adult) {
+            // No new account, relationship, or permission is implied by creating a guardian.
+            if (!surfside_kids_family_insert($t['guardians'],array('id'=>$id)+$fields+$times,$marker) ||
+                !surfside_kids_family_insert($t['family_guardians'],array('family_id'=>$family,'guardian_id'=>$id,'created_at'=>$now),$marker))
+                return surfside_kids_parent_error('failed',503);
+        } else {
+            $relationship=$fields['relationship']; unset($fields['relationship']);
+            if (!surfside_kids_family_insert($t['children'],array('id'=>$id)+$fields+$times,$marker) ||
+                !surfside_kids_family_insert($t['family_children'],array('family_id'=>$family,'child_id'=>$id,'created_at'=>$now),$marker) ||
+                !surfside_kids_family_insert($t['child_guardians'],array('child_id'=>$id,'guardian_id'=>$self,'relationship'=>$relationship)+$times,$marker))
+                return surfside_kids_parent_error('failed',503);
+            // As in initial synthetic registration, only the submitting guardian
+            // gets explicit initial grants for this newly created child.
+            foreach (array('guardian_manage','guardian_checkin') as $kind)
+                if (!surfside_kids_family_insert($t['safety_events'],array('family_id'=>$family,'child_id'=>$id,'subject_id'=>$self,
+                    'kind'=>$kind,'revision'=>1,'state'=>'granted','details'=>'[]')+$actor,$marker)) return surfside_kids_parent_error('failed',503);
+            if (!surfside_kids_family_insert($t['pickup_events'],array('child_id'=>$id,'guardian_id'=>$self,'revision'=>1,'state'=>'granted')+$actor,$marker))
+                return surfside_kids_parent_error('failed',503);
+        }
+        $audit=bin2hex(random_bytes(16));
+        if (!surfside_kids_family_insert($t['family_audit'],array('id'=>$audit,'family_id'=>$family,'action'=>'parent_'.$raw['action'],
+            'subject_id'=>$id,'child_id'=>$adult?'':$id)+$actor,$marker) ||
+            $wpdb->query('COMMIT')===false) return surfside_kids_parent_error('failed',503);
+        $transaction=false;
+        if (!surfside_kids_family_audit_confirm($family,$audit)) return surfside_kids_parent_error('failed',503);
+        return surfside_kids_parent_profile($hash);
+    } finally {
+        if ($transaction) $wpdb->query('ROLLBACK');
+        $wpdb->query('SET @surfside_kids_registration = NULL');
+        $wpdb->suppress_errors($old);
+    }
+}
+
+function surfside_kids_parent_members_route($request) {
+    $claims=surfside_kids_parent_identity($request);
+    if (is_wp_error($claims)) return $claims;
+    $hash=surfside_kids_parent_uid_hash($claims);
+    if ($request->get_method()==='GET') return rest_ensure_response(surfside_kids_parent_member_options($hash));
+    if ($request->get_method()!=='POST' || strlen($request->get_body())>8192) return surfside_kids_parent_error('invalid',400);
+    return rest_ensure_response(surfside_kids_parent_member_add($hash,$request->get_json_params()));
+}
+add_action('rest_api_init',function(){
+    register_rest_route('surfside/v1','/kids-family/members',array(
+        'methods'=>array('GET','POST'),'permission_callback'=>function($request){
+            $claims=surfside_kids_parent_identity($request);
+            return is_wp_error($claims)?$claims:true;
+        },'callback'=>'surfside_kids_parent_members_route'));
+});
