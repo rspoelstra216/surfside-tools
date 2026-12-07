@@ -68,7 +68,14 @@ function surfside_kids_session_create($id,$raw) {
     if (!surfside_kids_sessions_access()) return 'session_denied';
     if (!surfside_kids_family_id_valid($id)) return 'session_invalid';
     $fields=surfside_kids_session_fields($raw,surfside_kids_groups(),wp_timezone());
-    if ($fields===null || $fields['closes_at']<=gmdate('Y-m-d H:i:s')) return 'session_invalid';
+    if ($fields===null) return 'session_invalid';
+    return surfside_kids_session_persist($id,$fields);
+}
+
+/** Internal write helper: only validated session fields from authorized workflows. */
+function surfside_kids_session_persist($id,$fields) {
+    if (!surfside_kids_sessions_access()) return 'session_denied';
+    if (!surfside_kids_family_id_valid($id) || $fields['closes_at']<=gmdate('Y-m-d H:i:s')) return 'session_invalid';
     global $wpdb;
     $table=surfside_kids_table_names()['sessions'];
     $now=gmdate('Y-m-d H:i:s');
@@ -117,6 +124,13 @@ function surfside_kids_session_change($id,$revision,$action) {
 
 function surfside_kids_handle_session_action($action) {
     if (!surfside_kids_sessions_access()) wp_die('Access denied.','',array('response'=>403));
+    if ($action==='calendar_generate') {
+        $nonce=$_POST['surfside_kids_session_nonce'] ?? null;
+        if (!is_string($nonce) || !wp_verify_nonce(wp_unslash($nonce),'surfside_kids_session_calendar_generate'))
+            wp_die('Invalid request.','',array('response'=>403));
+        $raw=$_POST['calendar_session'] ?? null;
+        return surfside_kids_calendar_session_generate(is_array($raw)?wp_unslash($raw):null);
+    }
     $id=$_POST['session_id'] ?? null; $revision=$_POST['session_revision'] ?? '';
     $nonce=$_POST['surfside_kids_session_nonce'] ?? null;
     if (!is_string($id) || !is_string($revision) || !is_string($nonce) ||
@@ -138,12 +152,19 @@ function surfside_kids_sessions_panel($result='') {
     $groups=surfside_kids_groups(); $rows=surfside_kids_sessions_list();
     $messages=array('session_created'=>'Session created.','session_saved'=>'Session updated.','session_duplicate'=>'This occurrence already exists. Review the list.',
         'session_stale'=>'Session changed. Refresh before trying again.','session_invalid'=>'Review the dates, check-in window and enabled groups.',
-        'session_failed'=>'Could not confirm the operation. Review the session list before retrying.');
+        'session_failed'=>'Could not confirm the operation. Review the session list before retrying.',
+        'calendar_session_generated'=>'Calendar sessions generated. Existing sessions retained.',
+        'calendar_session_unchanged'=>'Matching calendar sessions already exist. Nothing changed.',
+        'calendar_session_none'=>'No upcoming timed occurrences in the next 30 days.',
+        'calendar_session_review'=>'Generation finished, but some existing sessions differ or overlap a manual session. Review the list. Nothing existing was changed.',
+        'calendar_session_invalid'=>'Choose a published timed event, valid check-in offsets and enabled groups. Review calendar dates and times.',
+        'calendar_session_failed'=>'Generation could not be fully confirmed. Some sessions may have been created. Review the list before retrying.');
     echo '<section class="surfside-staff-panel"><h2>Ministry sessions</h2><p>Test sessions only. Creating or opening a session does not record attendance or print labels.</p>';
     if (isset($messages[$result])) echo '<p role="status">'.esc_html($messages[$result]).'</p>';
     if ($groups===null || $rows===null) { echo '<p>Session configuration unavailable.</p></section>'; return; }
     $enabled=array_filter($groups,static function($g){return (int)$g['enabled']===1;});
     if ($enabled) {
+        surfside_kids_calendar_session_form($enabled);
         $id=bin2hex(random_bytes(16));
         echo '<details><summary>Create session</summary><form method="post" action="'.esc_url(surfside_kids_dashboard_url('sessions')).'">';
         echo '<input type="hidden" name="surfside_kids_action" value="session_create"><input type="hidden" name="session_id" value="'.esc_attr($id).'">';

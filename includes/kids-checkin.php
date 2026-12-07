@@ -217,7 +217,7 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
-    if (in_array($action,array('session_create','session_open','session_close'),true)) {
+    if (in_array($action,array('session_create','session_open','session_close','session_calendar_generate'),true)) {
         $result=surfside_kids_handle_session_action(substr($action,8));
         wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('sessions')),303);
         exit;
@@ -448,3 +448,4 @@ require_once __DIR__ . '/kids-parent-safety.php';
 
 require_once __DIR__ . '/kids-parent-invites.php';
 require_once __DIR__ . '/kids-sessions.php';
+require_once __DIR__ . '/kids-calendar-sessions.php';
