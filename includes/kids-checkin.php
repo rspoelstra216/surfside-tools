@@ -249,6 +249,11 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if (in_array($action,array('station_pair','station_revoke'),true)) {
+        $result=surfside_kids_handle_station_credential($action);
+        wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('settings')).'#surfside-kids-equipment',303);
+        exit;
+    }
     if (in_array($action,array('session_create','session_open','session_close','session_calendar_generate'),true)) {
         $result=surfside_kids_handle_session_action(substr($action,8));
         wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('sessions')),303);
@@ -375,6 +380,11 @@ function surfside_kids_foundation_shortcode() {
         'groups_duplicate'=>'That group identifier already exists.',
         'groups_limit'=>'The maximum of 100 groups has been reached.',
         'groups_failed'=>'Group configuration could not be saved or loaded. Review the database before retrying.',
+        'station_paired'=>'Station display credential saved.',
+        'station_revoked'=>'Station display credential revoked.',
+        'station_invalid'=>'Choose a registered station and valid fresh secret.',
+        'station_fresh'=>'Generate a fresh secret before replacing the credential.',
+        'station_failed'=>'Could not confirm the station credential change.',
         'equipment_saved'=>'Configuration saved.',
         'equipment_added'=>'Missing default stations added.',
         'equipment_unchanged'=>'Default stations already exist.',
@@ -426,7 +436,7 @@ function surfside_kids_foundation_shortcode() {
                     <span>Database <strong><?php echo esc_html($ready ? 'Up to date' : ($installed > SURFSIDE_KIDS_SCHEMA_VERSION ? 'Plugin update required' : ($installed > 0 ? 'Upgrade required' : 'Setup required'))); ?></strong></span>
                 </div>
                 <?php if (!$operational) : ?><p>Complete module setup before using Surfside Kids.</p><?php endif; ?>
-                <?php if ($configure && isset($notices[$result]) && !preg_match('/^(groups|equipment|print|service)_/',$result)) : ?>
+                <?php if ($configure && isset($notices[$result]) && !preg_match('/^(groups|equipment|print|service|station)_/',$result)) : ?>
                     <p role="status"><?php echo esc_html($notices[$result]); ?></p>
                 <?php endif; ?>
                 <?php if ($configure) : ?>
@@ -439,7 +449,7 @@ function surfside_kids_foundation_shortcode() {
                 <p class="surfside-staff-muted">Development environment. Continue using KidCheck for attendance.</p>
             </section>
             <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
-            <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(strpos($result, 'equipment_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+            <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(preg_match('/^(equipment|station)_/',$result) ? ($notices[$result] ?? '') : ''); ?>
             <?php if ($configure) surfside_kids_print_service_panel(strpos($result, 'service_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php else : ?>
             <section class="surfside-staff-panel">
@@ -483,3 +493,4 @@ require_once __DIR__ . '/kids-sessions.php';
 require_once __DIR__ . '/kids-calendar-sessions.php';
 require_once __DIR__ . '/kids-attendance.php';
 require_once __DIR__ . '/kids-parent-checkin.php';
+require_once __DIR__ . '/kids-station-auth.php';
