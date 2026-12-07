@@ -1,5 +1,5 @@
 <?php
-/** Dedicated minimal kiosk document; no theme, user data or saved station secret. */
+/** Dedicated minimal kiosk document; no theme or user data; persistent HttpOnly station pairing. */
 if (!defined('ABSPATH')) { exit; }
 
 function surfside_kids_station_display_url() {
@@ -28,7 +28,7 @@ function surfside_kids_station_display_document() {
     status_header(200);
     $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
     $qr=plugins_url('assets/js/vendor/qrcode-generator.js',dirname(__DIR__).'/surfside-tools.php');
-    $script=plugins_url('assets/js/kids-station-display.js',dirname(__DIR__).'/surfside-tools.php');
+    $script=add_query_arg('v','2',plugins_url('assets/js/kids-station-display.js',dirname(__DIR__).'/surfside-tools.php'));
     ?>
 <!doctype html>
 <html lang="en">
@@ -42,15 +42,15 @@ function surfside_kids_station_display_document() {
     <script defer src="<?php echo esc_url($script); ?>"></script>
 </head>
 <body>
-<main id="kids-station" data-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/qr')); ?>">
+<main id="kids-station" data-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-qr')); ?>" data-pair-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-pair')); ?>">
     <header><p class="eyebrow">SURFSIDE KIDS</p><h1 id="station-name">Check-in station</h1><p id="station-location"></p></header>
-    <section id="station-setup" aria-labelledby="setup-title">
-        <h2 id="setup-title">Connect this tablet</h2>
-        <p>Enter the station ID and its dedicated secret from Kids Settings. The secret is held in this tab only. Reloading requires pairing again.</p>
+    <section id="station-setup" hidden aria-labelledby="setup-title">
+        <h2 id="setup-title">Pair this kiosk</h2>
+        <p>Enter the station ID and secret from Kids Settings once. This browser reconnects automatically until its pairing is revoked, replaced or cleared.</p>
         <form id="station-form" autocomplete="off">
-            <label>Station ID<input id="station-id" inputmode="numeric" pattern="[1-9][0-9]{0,17}" maxlength="18" required></label>
-            <label>Station secret<input id="station-secret" type="password" pattern="[0-9a-f]{64}" minlength="64" maxlength="64" autocomplete="off" required></label>
-            <button type="submit">Connect display</button>
+            <label>Station ID<input id="station-id" autocomplete="off" inputmode="numeric" pattern="[1-9][0-9]{0,17}" maxlength="18" required></label>
+            <label>Station secret<input id="station-secret" type="password" pattern="[0-9a-f]{64}" minlength="64" maxlength="64" autocomplete="new-password" required></label>
+            <button type="submit">Pair and connect</button>
         </form>
     </section>
     <section id="station-display" hidden aria-labelledby="display-title">
@@ -59,9 +59,9 @@ function surfside_kids_station_display_document() {
         <div class="qr-frame"><canvas id="station-qr" hidden role="img" aria-label="Rotating station QR code"></canvas><p id="qr-placeholder">Connecting securely…</p></div>
         <p id="station-countdown"></p>
         <p class="preview">Development preview — scanning does not record attendance or print labels.</p>
-        <div class="actions"><button id="station-fullscreen" type="button">Full screen</button><button id="station-stop" type="button">Disconnect</button></div>
+        <div class="actions"><button id="station-fullscreen" type="button">Full screen</button></div>
     </section>
-    <p id="station-status" role="status" aria-live="polite">Not connected.</p>
+    <p id="station-status" role="status" aria-live="polite">Connecting to saved station…</p>
     <noscript>JavaScript is required to render station QR codes locally.</noscript>
 </main>
 </body>

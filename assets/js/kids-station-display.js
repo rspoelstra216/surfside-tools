@@ -1,4 +1,4 @@
-/* Dedicated station display. No browser persistence, analytics or third-party requests. */
+/* Dedicated station display. HttpOnly station pairing; no JavaScript storage or third-party requests. */
 (function () {
     'use strict';
 
@@ -13,13 +13,13 @@
     // Derive a conservative local display lifetime using server timestamps and
     // measured request duration, not the tablet's wall clock.
     function validateReply(data, stationId, elapsedMs) {
-        if (!data || data.protocol_version !== 1 || data.station_id !== stationId ||
+        if (!data || data.protocol_version !== 1 || (stationId !== null && data.station_id !== stationId) ||
             typeof data.name !== 'string' || typeof data.location !== 'string' ||
             !['qr_only', 'interactive'].includes(data.mode) || data.completion_enabled !== false ||
             typeof data.scan_token !== 'string' || !Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
         const token = tokenPattern.exec(data.scan_token);
         const server = parseUTC(data.server_time), rotation = parseUTC(data.rotate_at), expiry = parseUTC(data.expires_at);
-        if (!token || token[1] !== stationId || !Number.isFinite(server) || !Number.isFinite(rotation) || !Number.isFinite(expiry) ||
+        if (!token || token[1] !== data.station_id || !Number.isFinite(server) || !Number.isFinite(rotation) || !Number.isFinite(expiry) ||
             Number(token[2]) !== Math.floor(server / 30000) ||
             rotation !== (Math.floor(server / 30000) + 1) * 30000 || expiry !== rotation + 30000) return null;
         // Time is reported to whole seconds. Discard the displayed QR before
@@ -55,10 +55,11 @@
         const idInput = get('station-id'), secretInput = get('station-secret');
         const canvas = get('station-qr'), placeholder = get('qr-placeholder'), status = get('station-status');
         const name = get('station-name'), location = get('station-location'), countdown = get('station-countdown');
-        const stopButton = get('station-stop'), fullscreenButton = get('station-fullscreen');
-        let credential = null, controller = null, generation = 0, timer = null, clock = null, deadline = 0;
+        const fullscreenButton = get('station-fullscreen');
+        let active = true, stationId = null, pairing = false, controller = null, generation = 0, timer = null, clock = null, deadline = 0;
         const endpoint = new URL(root.dataset.endpoint, win.location.href);
-        const secure = endpoint.protocol === 'https:' && endpoint.origin === win.location.origin && win.location.protocol === 'https:';
+        const pairEndpoint = new URL(root.dataset.pairEndpoint, win.location.href);
+        const secure = [endpoint, pairEndpoint].every(url => url.protocol === 'https:' && url.origin === win.location.origin) && win.location.protocol === 'https:';
 
         function clearCode(message) {
             if (clock !== null) win.clearInterval(clock);
@@ -82,7 +83,10 @@
         }
         function disconnect(message) {
             cancel('Not connected.');
-            credential = null;
+            active = false;
+            stationId = null;
+            pairing = false;
+            form.querySelector('button').disabled = false;
             secretInput.value = '';
             idInput.value = '';
             setup.hidden = false;
@@ -92,32 +96,32 @@
             status.textContent = message;
         }
         function schedule(ms) {
-            if (!credential || doc.hidden || win.navigator.onLine === false) return;
+            if (!active || doc.hidden || win.navigator.onLine === false) return;
             if (timer !== null) win.clearTimeout(timer);
             timer = win.setTimeout(() => { timer = null; clearCode('Refreshing code…'); void refresh(); }, ms);
         }
         async function refresh() {
-            if (!credential || !secure || doc.hidden || win.navigator.onLine === false || controller) return;
-            const current = generation, activeCredential = credential;
+            if (!active || pairing || !secure || doc.hidden || win.navigator.onLine === false || controller) return;
+            const current = generation;
             const request = new AbortController();
             controller = request;
             const started = win.performance.now();
             const timeout = win.setTimeout(() => request.abort(), 8000);
             try {
                 const response = await win.fetch(endpoint.href, {
-                    method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
-                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + activeCredential.id + '.' + activeCredential.secret },
+                    method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+                    headers: { 'Content-Type': 'application/json' },
                     body: '{"protocol_version":1}', signal: request.signal
                 });
-                if (current !== generation || credential !== activeCredential || doc.hidden) return;
+                if (current !== generation || !active || doc.hidden) return;
                 if (response.status === 401 || response.status === 403) {
-                    disconnect('Station authorization was rejected. Ask a Kids Administrator to reconnect.');
+                    disconnect('This browser is not paired. Enter the station ID and secret from Kids Settings.');
                     return;
                 }
                 if (!response.ok) throw new Error('Station unavailable');
                 const data = await response.json();
-                if (current !== generation || credential !== activeCredential || doc.hidden) return;
-                const result = validateReply(data, activeCredential.id, win.performance.now() - started);
+                if (current !== generation || !active || doc.hidden) return;
+                const result = validateReply(data, stationId, win.performance.now() - started);
                 if (!result) {
                     clearCode('Waiting for a fresh code…');
                     status.textContent = 'Waiting for a fresh station code.';
@@ -134,6 +138,9 @@
                     schedule(1500);
                     return;
                 }
+                stationId = data.station_id;
+                setup.hidden = true;
+                display.hidden = false;
                 name.textContent = result.name;
                 location.textContent = result.location;
                 status.textContent = 'Station connected.';
@@ -155,7 +162,7 @@
                 // retry until a current code is returned. Never display old grace codes.
                 schedule(Math.max(0, deadline - win.performance.now()));
             } catch (err) {
-                if (current !== generation || credential !== activeCredential) return;
+                if (current !== generation || !active) return;
                 clearCode('Connection interrupted. Waiting to reconnect…');
                 status.textContent = 'Unable to reach the station service.';
                 schedule(3000);
@@ -165,8 +172,9 @@
             }
         }
 
-        form.addEventListener('submit', event => {
+        form.addEventListener('submit', async event => {
             event.preventDefault();
+            if (pairing) return;
             const id = idInput.value.trim(), secret = secretInput.value.trim();
             secretInput.value = '';
             if (!secure || typeof encoder !== 'function') {
@@ -177,37 +185,70 @@
                 status.textContent = 'Enter a valid station ID and 64-character secret.';
                 return;
             }
-            cancel('Connecting securely…');
-            credential = { id, secret };
-            setup.hidden = true;
-            display.hidden = false;
-            status.textContent = 'Connecting…';
-            void refresh();
+            cancel('Pairing securely…');
+            pairing = true;
+            active = false;
+            const current = generation;
+            const request = new AbortController();
+            controller = request;
+            form.querySelector('button').disabled = true;
+            status.textContent = 'Pairing…';
+            const timeout = win.setTimeout(() => request.abort(), 8000);
+            try {
+                const response = await win.fetch(pairEndpoint.href, {
+                    method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + id + '.' + secret },
+                    body: '{"protocol_version":1}', signal: request.signal
+                });
+                if (current !== generation || doc.hidden) return;
+                if (!response.ok) throw new Error('Pairing rejected');
+                const result = await response.json();
+                if (current !== generation || doc.hidden) return;
+                if (!result || result.protocol_version !== 1 || result.paired !== true || result.station_id !== id) throw new Error('Invalid pairing response');
+                active = true;
+                stationId = id;
+                setup.hidden = true;
+                display.hidden = false;
+                idInput.value = '';
+                status.textContent = 'Verifying saved pairing…';
+            } catch (err) {
+                if (current !== generation) return;
+                disconnect('Pairing could not be confirmed. Check the station ID and secret or ask a Kids Administrator.');
+            } finally {
+                win.clearTimeout(timeout);
+                if (controller === request) controller = null;
+                if (current === generation) {
+                    pairing = false;
+                    form.querySelector('button').disabled = false;
+                    if (active) void refresh();
+                }
+            }
         });
-        stopButton.addEventListener('click', () => disconnect('Disconnected. Pair this tab again to continue.'));
         fullscreenButton.addEventListener('click', () => {
             if (doc.fullscreenElement && doc.exitFullscreen) void doc.exitFullscreen().catch(() => {});
             else if (root.requestFullscreen) void root.requestFullscreen().catch(() => { status.textContent = 'Use your browser’s full-screen controls.'; });
             else status.textContent = 'Use your browser’s full-screen controls.';
         });
         doc.addEventListener('visibilitychange', () => {
-            if (doc.hidden) cancel('Display paused.');
-            else if (credential) { cancel('Reconnecting…'); void refresh(); }
+            if (doc.hidden) { cancel('Display paused.'); pairing = false; form.querySelector('button').disabled = false; }
+            else { active = true; cancel('Reconnecting…'); void refresh(); }
         });
         win.addEventListener('offline', () => {
             cancel('Offline. Waiting for connection…');
+            pairing = false;
+            form.querySelector('button').disabled = false;
             status.textContent = 'Station offline.';
         });
         win.addEventListener('online', () => {
-            if (credential) { cancel('Reconnecting…'); void refresh(); }
+            active = true; cancel('Reconnecting…'); void refresh();
         });
-        win.addEventListener('pagehide', () => disconnect('Not connected.'));
-        // Pages restored from the back/forward cache must never retain pairing.
-        win.addEventListener('pageshow', event => { if (event.persisted) disconnect('Reconnect this station.'); });
+        win.addEventListener('pagehide', () => { cancel('Display paused.'); pairing = false; secretInput.value = ''; });
+        // Revalidate the HttpOnly cookie rather than restoring any old QR.
+        win.addEventListener('pageshow', event => { if (event.persisted) { active = true; cancel('Reconnecting…'); void refresh(); } });
         if (!secure || typeof encoder !== 'function') {
             form.querySelector('button').disabled = true;
             status.textContent = 'The secure station display could not be loaded.';
-        }
+        } else { void refresh(); }
     }
 
     if (typeof module === 'object' && module.exports) module.exports = { validateReply, drawQR, mount };
