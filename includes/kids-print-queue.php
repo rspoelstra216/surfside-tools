@@ -40,15 +40,16 @@ function surfside_kids_pending_print_job($printer_id) {
 }
 
 /** Form request ID doubles as the durable, opaque idempotency key. */
-function surfside_kids_queue_test_print($job_id, $printer_id, $kind = 'synthetic_test') {
+function surfside_kids_queue_test_print($job_id, $printer_id, $kind = 'synthetic_test', $label_count = 1) {
     if (!surfside_kids_can_manage()) return 'denied';
     if (!in_array($kind, array('synthetic_test','protocol_test','live_test'), true) || !surfside_kids_print_job_id_valid($job_id) || !is_int($printer_id) || $printer_id < 1) return 'print_invalid';
     if ($kind === 'live_test' && (!surfside_kids_can_configure_module() || !is_ssl())) return 'denied';
+    if (!surfside_kids_live_count_supported($label_count) || ($kind !== 'live_test' && $label_count !== 1)) return 'print_invalid';
     global $wpdb;
     $prior = surfside_kids_print_job($job_id);
     if ($wpdb->last_error) return 'print_failed';
     if ($prior !== null) {
-        return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === $kind ? 'print_duplicate' : 'print_invalid';
+        return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === $kind && (int)$prior['label_count'] === $label_count ? 'print_duplicate' : 'print_invalid';
     }
     $printers = surfside_kids_test_printers($kind);
     if ($printers === null) return 'print_failed';
@@ -70,7 +71,7 @@ function surfside_kids_queue_test_print($job_id, $printer_id, $kind = 'synthetic
     // explicit live_test request is eligible for the separate live contract.
     $data = array(
         'job_id'=>$job_id, 'printer_id'=>$printer_id, 'printer_slug'=>$printer['slug'],
-        'profile'=>$printer['profile'], 'kind'=>$kind, 'label_count'=>1,
+        'profile'=>$printer['profile'], 'kind'=>$kind, 'label_count'=>$label_count,
         'state'=>'queued', 'dispatch_eligible'=>$kind === 'live_test' ? 1 : 0, 'active_printer_id'=>$printer_id,
         'created_at'=>$now, 'updated_at'=>$now, 'reason'=>$kind === 'live_test' ? 'live_test_requested' : ($kind === 'protocol_test' ? 'protocol_only' : 'development_only'),
         'claim_id'=>null, 'claim_generation'=>null, 'live_evidence'=>null,
@@ -80,7 +81,7 @@ function surfside_kids_queue_test_print($job_id, $printer_id, $kind = 'synthetic
     // Unique job and active-printer keys make concurrent duplicate submissions safe.
     $prior = surfside_kids_print_job($job_id);
     if ($wpdb->last_error) return 'print_failed';
-    if ($prior !== null) return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === $kind ? 'print_duplicate' : 'print_invalid';
+    if ($prior !== null) return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === $kind && (int)$prior['label_count'] === $label_count ? 'print_duplicate' : 'print_invalid';
     $pending = surfside_kids_pending_print_job($printer_id);
     if ($wpdb->last_error) return 'print_failed';
     return $pending !== null ? 'print_busy' : 'print_failed';
@@ -124,7 +125,9 @@ function surfside_kids_handle_print_queue_action($action) {
     if ($action === 'queue_live_test' && (!surfside_kids_can_configure_module() || !is_ssl() || ($_POST['confirm_live_test'] ?? '') !== '1')) return 'print_invalid';
     $raw = $_POST['print_printer_id'] ?? null;
     $printer_id = surfside_kids_equipment_id(is_string($raw) ? wp_unslash($raw) : null);
-    return $printer_id === null ? 'print_invalid' : surfside_kids_queue_test_print($id, $printer_id, $action === 'queue_live_test' ? 'live_test' : ($action === 'queue_protocol_test' ? 'protocol_test' : 'synthetic_test'));
+    $count = $_POST['print_label_count'] ?? '1';
+    if (!is_string($count) || !in_array($count,array('1','2','3'),true)) return 'print_invalid';
+    return $printer_id === null ? 'print_invalid' : surfside_kids_queue_test_print($id, $printer_id, $action === 'queue_live_test' ? 'live_test' : ($action === 'queue_protocol_test' ? 'protocol_test' : 'synthetic_test'), (int)$count);
 }
 
 function surfside_kids_print_queue_form_fields($action, $id) {
@@ -154,7 +157,7 @@ function surfside_kids_print_job_row($job,$names,$url) {
         <div class="surfside-kids-job-main">
             <div>
                 <strong><?php echo esc_html($name); ?></strong>
-                <div class="surfside-kids-meta"><?php echo esc_html($display['kind'].' · '.surfside_kids_local_timestamp($job['created_at'])); ?></div>
+                <div class="surfside-kids-meta"><?php echo esc_html($display['kind'].' · '.(int)($job['label_count'] ?? 1).' label(s) · '.surfside_kids_local_timestamp($job['created_at'])); ?></div>
             </div>
             <span class="surfside-kids-status" data-tone="<?php echo esc_attr(surfside_kids_status_tone($display['status'])); ?>"><?php echo esc_html($display['status']); ?></span>
         </div>
@@ -179,7 +182,7 @@ function surfside_kids_print_job_row($job,$names,$url) {
             <p>Profile: <?php echo esc_html($job['profile']); ?></p>
             <p>Updated: <?php echo esc_html(surfside_kids_local_timestamp($job['updated_at'])); ?></p>
             <p>Reason: <?php echo esc_html($job['reason']); ?></p>
-            <?php if ($job['state'] === 'completed' && $job['kind'] === 'live_test') : ?><p>Output verified by IPP.</p><?php endif; ?>
+            <?php if ($job['state'] === 'completed' && $job['kind'] === 'live_test') : ?><p>Output verified by IPP: <?php echo esc_html((string)(int)($job['label_count'] ?? 1)); ?> label(s).</p><?php endif; ?>
         </details>
     </div>
     <?php
@@ -235,6 +238,13 @@ function surfside_kids_test_print_form($printers) {
                 <?php foreach ($printers as $printer) : ?>
                     <option value="<?php echo esc_attr($printer['id']); ?>"><?php echo esc_html($printer['name']); ?></option>
                 <?php endforeach; ?>
+            </select>
+        </label>
+        <label>Test labels
+            <select name="print_label_count" required>
+                <option value="1">Single child label</option>
+                <option value="2">Two child labels</option>
+                <option value="3">Two child labels + guardian tag</option>
             </select>
         </label>
         <button type="submit" name="confirm_live_test" value="1" class="surfside-staff-button">Test print</button>
