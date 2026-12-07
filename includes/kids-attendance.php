@@ -1,5 +1,5 @@
 <?php
-/** Internal synthetic attendance transaction. No REST route or staff action invokes it yet. */
+/** Synthetic attendance transaction shared by test fixtures and station-authorized completion. */
 if (!defined('ABSPATH')) { exit; }
 
 function surfside_kids_attendance_selection($raw) {
@@ -23,10 +23,10 @@ function surfside_kids_attendance_code() {
 }
 
 /** Caller must already have verified the Firebase token. This is a test-only
- * repository method, not a check-in endpoint or evidence of physical arrival.
- * Future station authorization must precede any externally reachable call.
+ * repository method. The external completion route always supplies a station token.
+ * The null-token path is retained for internal regression fixtures only.
  */
-function surfside_kids_record_test_attendance($claims,$session_id,$raw) {
+function surfside_kids_record_test_attendance($claims,$session_id,$raw,$station_token=null,$print_guardian_tag=false) {
     if (!is_ssl() || !surfside_kids_operational() || !is_array($claims) ||
         !surfside_kids_parent_test_allowed($claims)) return surfside_kids_parent_error('denied',403);
     $selected=surfside_kids_attendance_selection($raw);
@@ -54,7 +54,13 @@ function surfside_kids_record_test_attendance($claims,$session_id,$raw) {
         if (surfside_kids_session_status($session,gmdate('Y-m-d H:i:s'))!=='open') return surfside_kids_parent_error('stale',409);
         $participating=json_decode($session['group_ids'],true);
         if (!is_array($participating) || !$participating) return surfside_kids_parent_error('failed',503);
-        $groups=$wpdb->get_results("SELECT id,requires_label,requires_guardian_pickup FROM {$t['groups']} WHERE enabled=1 ORDER BY id LIMIT 101",ARRAY_A);
+        $station_id=null;
+        if ($station_token!==null) {
+            $station_id=surfside_kids_completion_station($station_token,$marker);
+            if ($station_id===null) return new WP_Error('kids_station_expired','Scan a fresh station QR code.',array('status'=>409));
+        }
+        $group_sql="SELECT id,requires_label,requires_guardian_pickup FROM {$t['groups']} WHERE enabled=1 ORDER BY id LIMIT 101";
+        $groups=$wpdb->get_results($group_sql.($station_id!==null?' FOR UPDATE':''),ARRAY_A);
         if ($wpdb->last_error || !is_array($groups) || count($groups)>100) return surfside_kids_parent_error('failed',503);
         $groups=array_column($groups,null,'id');
         // Check-in authority is independent of profile-management and pickup authority.
@@ -73,7 +79,7 @@ function surfside_kids_record_test_attendance($claims,$session_id,$raw) {
             if ($wpdb->last_error) return surfside_kids_parent_error('failed',503);
             if ($existing) {
                 if ($existing['family_id']!==$family || (int)$existing['group_id']!==$group ||
-                    (int)$existing['is_test']!==1) return surfside_kids_parent_error('stale',409);
+                    (int)$existing['is_test']!==1 || ($station_id!==null && empty($existing['station_id']))) return surfside_kids_parent_error('stale',409);
                 $expected[$child]=$existing;
             } else $new[$child]=$group;
         }
@@ -93,7 +99,7 @@ function surfside_kids_record_test_attendance($claims,$session_id,$raw) {
             if (!surfside_kids_family_insert($t['session_claims'],$claim,$marker)) return surfside_kids_parent_error('failed',503);
         }
         if ((int)$claim['is_test']!==1 || !preg_match('/\A[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}\z/',$claim['security_code'])) return surfside_kids_parent_error('failed',503);
-        // A code is never a pickup authorization. No station, label, QR or release record.
+        // A code is never a pickup authorization. Record station and tag intent, not a print or release.
         $now=gmdate('Y-m-d H:i:s');
         if (surfside_kids_session_status($session,$now)!=='open') return surfside_kids_parent_error('stale',409);
         foreach ($new as $child=>$group) {
@@ -101,9 +107,17 @@ function surfside_kids_record_test_attendance($claims,$session_id,$raw) {
                 'guardian_id'=>$guardian,'actor_firebase_hash'=>$hash,'is_test'=>1,
                 'requires_label'=>(int)$groups[$group]['requires_label'],'requires_guardian_pickup'=>(int)$groups[$group]['requires_guardian_pickup'],
                 'state'=>'checked_in','checked_in_at'=>$now);
+            if ($station_id!==null) {
+                $row['station_id']=$station_id;
+                $row['guardian_tag_requested']=$print_guardian_tag && (int)$groups[$group]['requires_guardian_pickup']===1?1:0;
+            }
             if (!surfside_kids_family_insert($t['attendance'],$row,$marker)) return surfside_kids_parent_error('failed',503);
             $expected[$child]=$row;
         }
+        // A token may expire during the transaction; do not commit a stale scan.
+        if ($station_id!==null && surfside_kids_completion_station($station_token,$marker)!==$station_id)
+            return new WP_Error('kids_station_expired','Scan a fresh station QR code.',array('status'=>409));
+        if (surfside_kids_session_status($session,gmdate('Y-m-d H:i:s'))!=='open') return surfside_kids_parent_error('stale',409);
         if ($wpdb->query('COMMIT')===false) return surfside_kids_parent_error('failed',503);
         $transaction=false;
         // Confirm the complete committed batch, including the original family code.
