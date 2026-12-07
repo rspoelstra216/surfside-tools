@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 15;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 16;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -47,6 +47,7 @@ function surfside_kids_table_names() {
     return array_merge(array(
         'groups' => $wpdb->prefix . 'surfside_kids_groups',
         'stations' => $wpdb->prefix . 'surfside_kids_stations',
+        'station_credentials' => $wpdb->prefix . 'surfside_kids_station_credentials',
         'printers' => $wpdb->prefix . 'surfside_kids_printers',
         'print_jobs' => $wpdb->prefix . 'surfside_kids_print_jobs',
         'sessions' => $wpdb->prefix . 'surfside_kids_sessions',
@@ -85,6 +86,12 @@ function surfside_kids_schema_sql() {
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug),
             UNIQUE KEY printer_id (printer_id)
+        ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$tables['station_credentials']} (
+            station_id bigint(20) unsigned NOT NULL,
+            digest char(64) DEFAULT NULL,
+            generation char(32) DEFAULT NULL,
+            PRIMARY KEY  (station_id)
         ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$tables['printers']} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -185,6 +192,7 @@ function surfside_kids_schema_failure_notice($failure) {
         'columns'=>'Required columns could not be verified in the %s.',
         'indexes'=>'Required indexes could not be verified in the %s.',
         'write'=>'Could not confirm the updated %s.',
+        'migration'=>'Could not safely migrate the %s. Existing pairing information was not removed.',
     );
     return isset($messages[$reason])?sprintf($messages[$reason],$label):'';
 }
@@ -220,6 +228,7 @@ function surfside_kids_verify_schema(&$failure=null) {
         'groups' => array('id','slug','name','eligibility_guidance','location',
             'requires_label','requires_guardian_pickup','enabled','sort_order'),
         'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
+        'station_credentials' => array('station_id','digest','generation'),
         'printers' => array('id','slug','name','location','profile','enabled'),
         'sessions' => array('id','occurrence_key','name','starts_at','opens_at','closes_at','group_ids','state','revision','created_by_user_id','updated_by_user_id','created_at','updated_at'),
         'session_claims' => array('session_id','family_id','security_code','is_test','created_at'),
@@ -227,11 +236,7 @@ function surfside_kids_verify_schema(&$failure=null) {
         'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
     ), surfside_kids_family_schema_columns());
     $family_keys = surfside_kids_family_primary_keys();
-    // The completion transaction locks the current station credential option row.
     $failure=null;
-    $engine=surfside_kids_schema_engine($wpdb->options);
-    if ($engine===null) return surfside_kids_schema_failure($failure,'options','engine_unreadable');
-    if (strcasecmp($engine,'InnoDB')!==0) return surfside_kids_schema_failure($failure,'options','engine_required');
     foreach (surfside_kids_table_names() as $key => $table) {
         // Table names are constructed exclusively from WordPress's trusted prefix.
         $columns = $wpdb->get_col("SHOW COLUMNS FROM $table", 0);
@@ -258,9 +263,9 @@ function surfside_kids_verify_schema(&$failure=null) {
             if (strcasecmp($engine,'InnoDB')!==0) return surfside_kids_schema_failure($failure,$key,'engine_required');
             continue;
         }
-        if (in_array($key,array('sessions','session_claims','attendance'),true)) {
+        if (in_array($key,array('sessions','session_claims','attendance','station_credentials'),true)) {
             $primary=array('sessions'=>array(1=>'id'),'session_claims'=>array(1=>'session_id',2=>'family_id'),
-                'attendance'=>array(1=>'session_id',2=>'child_id'));
+                'attendance'=>array(1=>'session_id',2=>'child_id'),'station_credentials'=>array(1=>'station_id'));
             if (($unique['PRIMARY'] ?? array()) !== $primary[$key]) return surfside_kids_schema_failure($failure,$key,'indexes');
             if ($key==='sessions' && ($unique['occurrence_key'] ?? array()) !== array(1=>'occurrence_key')) return surfside_kids_schema_failure($failure,$key,'indexes');
             if ($key==='session_claims' && ($unique['session_code'] ?? array()) !== array(1=>'session_id',2=>'security_code')) return surfside_kids_schema_failure($failure,$key,'indexes');
@@ -300,14 +305,11 @@ function surfside_kids_install_schema(&$failure=null) {
     $installed = (int) get_option(SURFSIDE_KIDS_SCHEMA_OPTION, 0);
     if ($installed > SURFSIDE_KIDS_SCHEMA_VERSION) return false;
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-    global $wpdb;
-    $engine=surfside_kids_schema_engine($wpdb->options);
-    if ($engine===null) return surfside_kids_schema_failure($failure,'options','engine_unreadable');
-    if (strcasecmp($engine,'InnoDB')!==0) return surfside_kids_schema_failure($failure,'options','engine_required');
     foreach (surfside_kids_schema_sql() as $sql) {
         dbDelta($sql);
     }
     if (!surfside_kids_upgrade_configuration_engines($failure) || !surfside_kids_verify_schema($failure)) return false;
+    if ($installed<16 && !surfside_kids_migrate_station_credentials($failure)) return false;
     update_option(SURFSIDE_KIDS_SCHEMA_OPTION, SURFSIDE_KIDS_SCHEMA_VERSION, false);
     return surfside_kids_schema_ready() || surfside_kids_schema_failure($failure,'version','write');
 }
@@ -521,7 +523,7 @@ function surfside_kids_foundation_shortcode() {
                 <?php if ($configure) : ?>
                     <div class="surfside-kids-actions">
                         <?php if (!$ready && $installed < SURFSIDE_KIDS_SCHEMA_VERSION && $installed>0) : ?>
-                            <p class="surfside-staff-muted">The explicit upgrade may convert the Kids ministry group and station tables to InnoDB, preserving their records. It will not alter WordPress core tables. Back up the database before upgrading.</p>
+                            <p class="surfside-staff-muted">The explicit upgrade may convert the Kids ministry group and station tables to InnoDB and migrates station credentials into Kids-owned storage. It will not alter WordPress core tables. Back up the database before upgrading.</p>
                         <?php endif; ?>
                         <?php if (!$ready && $installed < SURFSIDE_KIDS_SCHEMA_VERSION) surfside_kids_foundation_button('install', $installed > 0 ? 'Upgrade database foundation' : 'Install database foundation', true); ?>
                         <?php if ($ready && !$enabled) surfside_kids_foundation_button('enable', 'Enable development module', true); ?>
