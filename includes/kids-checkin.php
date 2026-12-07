@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 13;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 14;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -50,10 +50,12 @@ function surfside_kids_table_names() {
         'printers' => $wpdb->prefix . 'surfside_kids_printers',
         'print_jobs' => $wpdb->prefix . 'surfside_kids_print_jobs',
         'sessions' => $wpdb->prefix . 'surfside_kids_sessions',
+        'session_claims' => $wpdb->prefix . 'surfside_kids_session_claims',
+        'attendance' => $wpdb->prefix . 'surfside_kids_attendance',
     ), surfside_kids_family_table_names());
 }
 
-/** Additive configuration and family storage schema; no attendance records. */
+/** Additive configuration, family and synthetic attendance storage schema. */
 function surfside_kids_schema_sql() {
     global $wpdb;
     $tables = surfside_kids_table_names();
@@ -112,6 +114,31 @@ function surfside_kids_schema_sql() {
             UNIQUE KEY occurrence_key (occurrence_key),
             KEY starts_at (starts_at)
         ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$tables['session_claims']} (
+            session_id char(32) NOT NULL,
+            family_id char(32) NOT NULL,
+            security_code char(6) NOT NULL,
+            is_test tinyint(1) unsigned NOT NULL DEFAULT 1,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (session_id,family_id),
+            UNIQUE KEY session_code (session_id,security_code)
+        ) ENGINE=InnoDB $collate;",
+        "CREATE TABLE {$tables['attendance']} (
+            session_id char(32) NOT NULL,
+            child_id char(32) NOT NULL,
+            family_id char(32) NOT NULL,
+            group_id bigint(20) unsigned NOT NULL,
+            guardian_id char(32) NOT NULL,
+            actor_firebase_hash char(64) NOT NULL,
+            is_test tinyint(1) unsigned NOT NULL DEFAULT 1,
+            requires_label tinyint(1) unsigned NOT NULL,
+            requires_guardian_pickup tinyint(1) unsigned NOT NULL,
+            state varchar(24) NOT NULL,
+            checked_in_at datetime NOT NULL,
+            PRIMARY KEY  (session_id,child_id),
+            KEY family_session (family_id,session_id),
+            KEY session_group (session_id,group_id)
+        ) ENGINE=InnoDB $collate;",
         "CREATE TABLE {$tables['print_jobs']} (
             job_id char(32) NOT NULL,
             printer_id bigint(20) unsigned NOT NULL,
@@ -145,6 +172,8 @@ function surfside_kids_verify_schema() {
         'stations' => array('id','slug','name','location','enabled','mode','printer_id'),
         'printers' => array('id','slug','name','location','profile','enabled'),
         'sessions' => array('id','occurrence_key','name','starts_at','opens_at','closes_at','group_ids','state','revision','created_by_user_id','updated_by_user_id','created_at','updated_at'),
+        'session_claims' => array('session_id','family_id','security_code','is_test','created_at'),
+        'attendance' => array('session_id','child_id','family_id','group_id','guardian_id','actor_firebase_hash','is_test','requires_label','requires_guardian_pickup','state','checked_in_at'),
         'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
     ), surfside_kids_family_schema_columns());
     $family_keys = surfside_kids_family_primary_keys();
@@ -171,9 +200,12 @@ function surfside_kids_verify_schema() {
             if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB') !== 0) return false;
             continue;
         }
-        if ($key === 'sessions') {
-            if (($unique['PRIMARY'] ?? array()) !== array(1=>'id') ||
-                ($unique['occurrence_key'] ?? array()) !== array(1=>'occurrence_key')) return false;
+        if (in_array($key,array('sessions','session_claims','attendance'),true)) {
+            $primary=array('sessions'=>array(1=>'id'),'session_claims'=>array(1=>'session_id',2=>'family_id'),
+                'attendance'=>array(1=>'session_id',2=>'child_id'));
+            if (($unique['PRIMARY'] ?? array()) !== $primary[$key]) return false;
+            if ($key==='sessions' && ($unique['occurrence_key'] ?? array()) !== array(1=>'occurrence_key')) return false;
+            if ($key==='session_claims' && ($unique['session_code'] ?? array()) !== array(1=>'session_id',2=>'security_code')) return false;
             $engine=$wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',$table));
             if ($wpdb->last_error || !is_string($engine) || strcasecmp($engine,'InnoDB')!==0) return false;
             continue;
@@ -449,3 +481,4 @@ require_once __DIR__ . '/kids-parent-safety.php';
 require_once __DIR__ . '/kids-parent-invites.php';
 require_once __DIR__ . '/kids-sessions.php';
 require_once __DIR__ . '/kids-calendar-sessions.php';
+require_once __DIR__ . '/kids-attendance.php';
