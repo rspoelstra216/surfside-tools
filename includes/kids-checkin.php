@@ -482,3 +482,4 @@ require_once __DIR__ . '/kids-parent-invites.php';
 require_once __DIR__ . '/kids-sessions.php';
 require_once __DIR__ . '/kids-calendar-sessions.php';
 require_once __DIR__ . '/kids-attendance.php';
+require_once __DIR__ . '/kids-parent-checkin.php';
