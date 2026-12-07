@@ -6,13 +6,14 @@ function surfside_kids_print_job_id_valid($value) {
     return is_string($value) && preg_match('/\A[0-9a-f]{32}\z/', $value) === 1;
 }
 
-/** Only the hardware-tested development profile is selectable in this phase. */
-function surfside_kids_test_printers() {
+/** Legacy protocol/simulation stays development-only; live tests support both measured profiles. */
+function surfside_kids_test_printers($kind = 'synthetic_test') {
     if (!surfside_kids_can_manage()) return null;
     $rows = surfside_kids_equipment_rows('printers');
     if ($rows === null) return null;
-    return array_values(array_filter($rows, static function ($row) {
-        return (int) $row['enabled'] === 1 && $row['profile'] === 'ql1110-dk1247';
+    return array_values(array_filter($rows, static function ($row) use ($kind) {
+        return (int) $row['enabled'] === 1 && ($kind === 'live_test' ?
+            surfside_kids_live_profile_supported($row['profile']) : $row['profile'] === 'ql1110-dk1247');
     }));
 }
 
@@ -49,7 +50,7 @@ function surfside_kids_queue_test_print($job_id, $printer_id, $kind = 'synthetic
     if ($prior !== null) {
         return (int) $prior['printer_id'] === $printer_id && $prior['kind'] === $kind ? 'print_duplicate' : 'print_invalid';
     }
-    $printers = surfside_kids_test_printers();
+    $printers = surfside_kids_test_printers($kind);
     if ($printers === null) return 'print_failed';
     $printer = null;
     foreach ($printers as $row) {
