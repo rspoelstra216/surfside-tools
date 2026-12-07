@@ -6,6 +6,10 @@ const SURFSIDE_KIDS_LIVE_CLAIM_ROUTE = '/surfside/v1/kids-print-service/live-cla
 const SURFSIDE_KIDS_LIVE_START_ROUTE = '/surfside/v1/kids-print-service/live-start';
 const SURFSIDE_KIDS_LIVE_RESULT_ROUTE = '/surfside/v1/kids-print-service/live-result';
 
+function surfside_kids_live_profile_supported($profile) {
+    return in_array($profile,array('ql1110-dk1247','ql820nwbc-dk1234'),true);
+}
+
 function surfside_kids_live_test_status($row) {
     $labels = array('queued'=>'Queued — physical test','claimed'=>'Claimed — awaiting preflight',
         'sending'=>'Sending authorized — output not verified','submitted'=>'Submitted — awaiting IPP verification',
@@ -32,7 +36,7 @@ function surfside_kids_cancel_live_test($id) {
 
 function surfside_kids_live_owned($row,$body,$record) {
     return is_array($row) && $row['kind'] === 'live_test' && (int)$row['dispatch_eligible'] === 1 &&
-        (int)$row['label_count'] === 1 && $row['profile'] === 'ql1110-dk1247' &&
+        (int)$row['label_count'] === 1 && surfside_kids_live_profile_supported($row['profile']) &&
         $row['printer_slug'] === $body['printer_id'] && ($row['claim_id'] ?? null) === $body['claim_id'] &&
         ($row['claim_generation'] ?? null) === $record['generation'];
 }
@@ -52,7 +56,7 @@ function surfside_kids_live_printer($record,$slug) {
     $printers = surfside_kids_print_service_printers($record);
     if ($printers === null) return surfside_kids_claim_error(503,'Printer configuration unavailable.');
     $printer = array_column($printers,null,'printer_id')[$slug] ?? null;
-    if (!$printer || !$printer['enabled'] || $printer['profile'] !== 'ql1110-dk1247') {
+    if (!$printer || !$printer['enabled'] || !surfside_kids_live_profile_supported($printer['profile'])) {
         return surfside_kids_claim_error(409,'Printer is not eligible for a live test.');
     }
     return $printer;
@@ -92,14 +96,14 @@ function surfside_kids_live_claim_receive($request) {
 }
 
 /** Fresh health is supplementary; the Mac must independently preflight immediately before sending. */
-function surfside_kids_live_recent_ready($record,$slug) {
+function surfside_kids_live_recent_ready($record,$slug,$profile='ql1110-dk1247') {
     $now = time();
     $health = get_option(SURFSIDE_KIDS_PRINT_HEALTH,false);
     return surfside_kids_recent_observation(surfside_kids_print_service_heartbeat_record($record),$now) &&
         is_array($health) && ($health['generation'] ?? '') === $record['generation'] &&
         surfside_kids_recent_observation($health['received_at'] ?? null,$now) &&
         ($health['printers'][$slug] ?? null) === array(
-            'profile'=>'ql1110-dk1247','monitoring'=>'responding','blockers'=>array());
+            'profile'=>$profile,'monitoring'=>'responding','blockers'=>array());
 }
 
 /** Only the original successful transition grants transmission. Replay NEVER grants again. */
@@ -116,19 +120,22 @@ function surfside_kids_live_start_receive($request) {
     if ($row['state'] !== 'claimed') return surfside_kids_live_response($row);
     $printer = surfside_kids_live_printer($record,$body['printer_id']);
     if (is_wp_error($printer)) return $printer;
+    if ($row['profile'] !== $printer['profile']) {
+        return surfside_kids_claim_error(409,'Printer profile changed; cancel before sending.');
+    }
     // Do not print a forgotten test hours or days after someone authorized it.
     $created = strtotime($row['created_at'].' UTC');
     if ($created === false || $created > time() || time()-$created > 600) {
         return surfside_kids_claim_error(409,'Physical test authorization expired; cancel before sending and create a fresh test.');
     }
-    if (!surfside_kids_live_recent_ready($record,$body['printer_id'])) {
+    if (!surfside_kids_live_recent_ready($record,$body['printer_id'],$printer['profile'])) {
         return surfside_kids_claim_error(409,'Recent ready observation required before sending.');
     }
     $changed = $wpdb->update(surfside_kids_table_names()['print_jobs'],array(
         'state'=>'sending','reason'=>'live_send_granted','updated_at'=>gmdate('Y-m-d H:i:s'),
     ),array('job_id'=>$body['job_id'],'state'=>'claimed','kind'=>'live_test','dispatch_eligible'=>1,
-        'claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],'active_printer_id'=>(int)$row['printer_id']),
-    array('%s','%s','%s'),array('%s','%s','%s','%d','%s','%s','%d'));
+        'claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],'active_printer_id'=>(int)$row['printer_id'],'profile'=>$printer['profile']),
+    array('%s','%s','%s'),array('%s','%s','%s','%d','%s','%s','%d','%s'));
     $row = surfside_kids_claim_read('job_id',$body['job_id']);
     if ($wpdb->last_error || $changed === false) return surfside_kids_claim_error(503,'Start authorization could not be confirmed; do not send.');
     if (!surfside_kids_live_owned($row,$body,$record)) return surfside_kids_claim_error(409,'Claim changed; do not send.');
