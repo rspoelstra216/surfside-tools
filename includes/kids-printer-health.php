@@ -43,9 +43,9 @@ function surfside_kids_validate_health_report($body,$printers) {
         }
         $blockers = array_values(array_unique($row['blockers']));
         sort($blockers,SORT_STRING);
-        if ($row['monitoring'] === 'responding' && ($row['profile'] !== 'ql1110-dk1247' ||
+        if ($row['monitoring'] === 'responding' && (!in_array($row['profile'],array('ql1110-dk1247','ql820nwbc-dk1234'),true) ||
             array_intersect($blockers,array('snmp_unavailable','ipp_unavailable')))) return null;
-        if ($row['monitoring'] === 'unavailable' && ($row['profile'] !== 'ql1110-dk1247' ||
+        if ($row['monitoring'] === 'unavailable' && (!in_array($row['profile'],array('ql1110-dk1247','ql820nwbc-dk1234'),true) ||
             !array_intersect($blockers,array('snmp_unavailable','ipp_unavailable')))) return null;
         if (in_array($row['monitoring'],array('not_configured','profile_unvalidated'),true) && $blockers) return null;
         $result[$row['printer_id']] = array('profile'=>$row['profile'],'monitoring'=>$row['monitoring'],'blockers'=>$blockers);
