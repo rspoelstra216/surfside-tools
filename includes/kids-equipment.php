@@ -7,7 +7,7 @@ function surfside_kids_printer_profiles() {
     // These are configuration choices, not assertions of live readiness.
     return array(
         'ql1110-dk1247'=>'Brother QL-1110NWB / DK-1247 (development)',
-        'ql820nwbc-dk1234'=>'Brother QL-820NWBc / DK-1234 (hardware validation pending)',
+        'ql820nwbc-dk1234'=>'Brother QL-820NWBc / DK-1234 (monitoring only)',
     );
 }
 
