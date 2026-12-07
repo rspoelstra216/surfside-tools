@@ -1808,11 +1808,12 @@ $a=surfside_kids_parent_register($hash_a,$parent_raw);
 expect($a['status'],'registered','member fixture family created');
 $account=surfside_kids_parent_account($hash_a);
 $family=$account['family_id']; $self=$account['guardian_id']; $original_child=$a['children'][0]['id'];
-$options=surfside_kids_parent_member_options($hash_a);
-expect($options['can_add_child'],true,'full-scope parent can add child');
-expect($options['can_add_guardian'],true,'full-scope parent can add guardian');
+// Keep capability data separate from the global WordPress option fixture.
+$member_options=surfside_kids_parent_member_options($hash_a);
+expect($member_options['can_add_child'],true,'full-scope parent can add child');
+expect($member_options['can_add_guardian'],true,'full-scope parent can add guardian');
 expect(is_wp_error(surfside_kids_parent_member_options($hash_b)),true,'unbound account cannot add members');
-$adult=array('action'=>'add_guardian','revision'=>$options['revision'],'confirm_test_data'=>true,'confirm_authority'=>true,
+$adult=array('action'=>'add_guardian','revision'=>$member_options['revision'],'confirm_test_data'=>true,'confirm_authority'=>true,
     'profile'=>array('first_name'=>'Other','last_name'=>'Parent','phone'=>'555-0101','email'=>'other@example.invalid'));
 $before=$wpdb->rows;
 expect(is_wp_error(surfside_kids_parent_member_add($hash_a,array_replace($adult,array('confirm_authority'=>false)))),true,'authority required');
@@ -1888,7 +1889,15 @@ expect(surfside_kids_sessions_list(),null,'volunteer cannot access session confi
 expect(surfside_kids_session_create(str_repeat('a',32),$raw),'session_denied','volunteer cannot create');
 expect(surfside_kids_session_change(str_repeat('a',32),'1','close'),'session_denied','volunteer cannot close');
 $role='kids-manager';
+expect(surfside_kids_operational(),true,'session fixture retains enabled module and current schema');
+expect(surfside_kids_sessions_access(),true,'authenticated HTTPS manager can manage sessions');
 expect(surfside_kids_dashboard_view('sessions'),'sessions','manager can access sessions');
+$ssl=false;
+expect(surfside_kids_sessions_access(),false,'HTTP manager cannot manage sessions');
+$ssl=true;
+$logged_in=false;
+expect(surfside_kids_sessions_access(),false,'logged-out manager cannot manage sessions');
+$logged_in=true;
 echo "Session window and authorization checks passed.\n";
 
 
