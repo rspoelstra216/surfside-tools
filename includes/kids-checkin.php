@@ -532,6 +532,7 @@ function surfside_kids_foundation_shortcode() {
                 <?php endif; ?>
                 <p class="surfside-staff-muted">Development environment. Continue using KidCheck for attendance.</p>
             </section>
+            <?php if ($configure) surfside_kids_parent_diagnostics_panel(); ?>
             <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
             <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(preg_match('/^(equipment|station)_/',$result) ? ($notices[$result] ?? '') : ''); ?>
             <?php if ($configure) surfside_kids_print_service_panel(strpos($result, 'service_') === 0 ? ($notices[$result] ?? '') : ''); ?>
@@ -566,6 +567,7 @@ require_once __DIR__ . '/kids-child-care-ui.php';
 require_once __DIR__ . '/kids-child-pickup-ui.php';
 require_once __DIR__ . '/kids-family-safety-ui.php';
 
+require_once __DIR__ . '/kids-parent-diagnostics.php';
 require_once __DIR__ . '/kids-parent-api.php';
 
 require_once __DIR__ . '/kids-parent-management.php';
