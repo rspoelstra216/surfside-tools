@@ -129,7 +129,7 @@ function surfside_kids_station_no_cache($response,$server,$request) {
     if (in_array($request->get_route(),array(SURFSIDE_KIDS_STATION_QR_ROUTE,'/surfside/v1/kids-station/browser-pair','/surfside/v1/kids-station/browser-qr'),true)) {
         $response->header('Cache-Control','private, no-store, max-age=0');
         $response->header('Pragma','no-cache');
-        $response->header('Vary','Authorization',false);
+        $response->header('Vary',$request->get_route()===SURFSIDE_KIDS_STATION_QR_ROUTE?'Authorization':'Authorization, Cookie',false);
     }
     return $response;
 }
