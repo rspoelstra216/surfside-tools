@@ -63,9 +63,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 10;
 expect(surfside_kids_operational(), false, 'schema v10 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 11;
 expect(surfside_kids_operational(), false, 'schema v11 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 13;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 12;
+expect(surfside_kids_operational(), false, 'schema v12 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 14;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 13;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -853,7 +855,7 @@ echo "Simplified printing display checks passed.\n";
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
 expect(count($family_tables),12,'family, care, pickup, safety and parent account tables');
-expect(count(surfside_kids_table_names()),16,'retain all four prior configuration tables');
+expect(count(surfside_kids_table_names()),17,'retain existing tables and add session storage');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
 expect(substr_count($family_sql,'ENGINE=InnoDB'),12,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
@@ -904,7 +906,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v12 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v13 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -1855,3 +1857,36 @@ $before=$wpdb->rows;
 expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$child)),true,'scope rechecked under lock');
 expect($wpdb->rows,$before,'denied request cannot mutate family');
 echo "Parent additional member checks passed.\n";
+
+
+// Session foundation: local-time validation, explicit window, immutable occurrence and revision-bound controls.
+$zone=new DateTimeZone('America/New_York');
+$groups=array(array('id'=>1,'enabled'=>1),array('id'=>2,'enabled'=>0),array('id'=>3,'enabled'=>1));
+$raw=array('name'=>'Sunday worship','starts_at'=>'2027-01-10T09:45','opens_at'=>'2027-01-10T09:15','closes_at'=>'2027-01-10T10:15','groups'=>array('3','1'));
+$fields=surfside_kids_session_fields($raw,$groups,$zone);
+expect($fields['starts_at'],'2027-01-10 14:45:00','local service time stored in UTC');
+expect($fields['group_ids'],'[1,3]','enabled group selection canonicalized');
+expect(surfside_kids_session_fields(array_replace($raw,array('groups'=>array('2'))),$groups,$zone),null,'disabled group rejected');
+expect(surfside_kids_session_fields(array_replace($raw,array('groups'=>array('1','1'))),$groups,$zone),null,'duplicate group rejected');
+expect(surfside_kids_session_fields(array_replace($raw,array('groups'=>array())), $groups,$zone),null,'at least one group required');
+expect(surfside_kids_session_fields(array_replace($raw,array('opens_at'=>'2027-01-10T10:00')),$groups,$zone),null,'opening after service rejected');
+expect(surfside_kids_session_fields(array_replace($raw,array('closes_at'=>'2027-01-10T09:45')),$groups,$zone),null,'invalid closing rejected');
+expect(surfside_kids_session_utc('2027-02-30T09:00',$zone),null,'invalid calendar date rejected');
+expect(surfside_kids_session_utc('2027-03-14T02:30',$zone),null,'nonexistent DST time rejected');
+expect(surfside_kids_session_utc('2027-11-07T01:30',$zone),null,'ambiguous DST time rejected');
+$row=$fields+array('state'=>'scheduled');
+expect(surfside_kids_session_status($row,'2027-01-10 14:14:59'),'scheduled','before opening window');
+expect(surfside_kids_session_status($row,'2027-01-10 14:15:00'),'open','opens exactly at window start');
+expect(surfside_kids_session_status($row,'2027-01-10 15:15:00'),'expired','closes exactly at deadline');
+expect(surfside_kids_session_transition($row,'open','2027-01-10 14:00:00'),'open','explicit early open');
+expect(surfside_kids_session_transition($row,'open','2027-01-10 15:16:00'),null,'expired session cannot open');
+expect(surfside_kids_session_transition($row,'close','2027-01-10 14:30:00'),'closed','explicit close');
+expect(surfside_kids_session_status(array_replace($row,array('state'=>'closed')),'2027-01-10 14:30:00'),'closed','manual close overrides window');
+expect(surfside_kids_session_status(array_replace($row,array('state'=>'open')),'2027-01-10 15:16:00'),'expired','manual open cannot outlive close time');
+$role='kids-volunteer';
+expect(surfside_kids_sessions_list(),null,'volunteer cannot access session configuration');
+expect(surfside_kids_session_create(str_repeat('a',32),$raw),'session_denied','volunteer cannot create');
+expect(surfside_kids_session_change(str_repeat('a',32),'1','close'),'session_denied','volunteer cannot close');
+$role='kids-manager';
+expect(surfside_kids_dashboard_view('sessions'),'sessions','manager can access sessions');
+echo "Session window and authorization checks passed.\n";
