@@ -65,9 +65,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 11;
 expect(surfside_kids_operational(), false, 'schema v11 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 12;
 expect(surfside_kids_operational(), false, 'schema v12 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 14;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 13;
+expect(surfside_kids_operational(), false, 'schema v13 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 15;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 14;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -855,7 +857,7 @@ echo "Simplified printing display checks passed.\n";
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
 expect(count($family_tables),12,'family, care, pickup, safety and parent account tables');
-expect(count(surfside_kids_table_names()),17,'retain existing tables and add session storage');
+expect(count(surfside_kids_table_names()),19,'retain existing tables and add attendance storage');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
 expect(substr_count($family_sql,'ENGINE=InnoDB'),12,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
@@ -906,7 +908,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v13 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v14 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -2001,3 +2003,97 @@ expect(surfside_kids_session_create(str_repeat('c',32),$manual),'session_created
 expect(surfside_kids_calendar_session_generate($generate),'calendar_session_review','manual overlap needs review');
 expect(count($wpdb->rows),3,'manual overlap not duplicated');
 echo "Calendar session generation checks passed.\n";
+
+
+// Synthetic attendance: no route or printing. Model the internal transaction and durable scope.
+class KidsAttendanceFixture extends KidsParentFixture {
+    public function get_row($query,$mode) {
+        $sql=$query[0]; $args=$query[1];
+        foreach (array('sessions','children','attendance','session_claims') as $kind) {
+            $table='fixture_surfside_kids_'.$kind;
+            if (!str_contains($sql,'FROM '.$table.' WHERE')) continue;
+            foreach ($this->rows[$table] ?? array() as $row) {
+                if ($kind==='sessions' || $kind==='children') {
+                    if ($row['id']!==$args[0]) continue;
+                    if ($kind==='sessions' && ($this->marker!==$args[1] || $this->snapshot===null)) return null;
+                } else {
+                    if ($row['session_id']!==$args[0]) continue;
+                    $key=$kind==='attendance'?'child_id':(str_contains($sql,'security_code=')?'security_code':'family_id');
+                    if ($row[$key]!==$args[1]) continue;
+                }
+                return $row;
+            }
+            return null;
+        }
+        return parent::get_row($query,$mode);
+    }
+    public function get_results($query,$mode) {
+        if (is_string($query) && str_starts_with($query,'SELECT id,requires_label,requires_guardian_pickup'))
+            return array(array('id'=>1,'requires_label'=>1,'requires_guardian_pickup'=>1),
+                array('id'=>3,'requires_label'=>0,'requires_guardian_pickup'=>0));
+        return parent::get_results($query,$mode);
+    }
+}
+$wpdb=new KidsAttendanceFixture();
+$raw=$parent_raw;
+$raw['children'][]=array_replace($raw['children'][0],array('first_name'=>'Sibling'));
+$a=surfside_kids_parent_register($hash_a,$raw);
+$b=surfside_kids_parent_register($hash_b,$parent_raw);
+$account=surfside_kids_parent_account($hash_a);
+$family=$account['family_id']; $guardian=$account['guardian_id'];
+$first=$a['children'][0]['id']; $second=$a['children'][1]['id']; $other=$b['children'][0]['id'];
+$session=str_repeat('e',32); $next=str_repeat('f',32);
+$window=array('state'=>'scheduled','opens_at'=>gmdate('Y-m-d H:i:s',time()-3600),
+    'closes_at'=>gmdate('Y-m-d H:i:s',time()+3600),'group_ids'=>'[1,3]');
+$wpdb->rows['fixture_surfside_kids_sessions']=array(array('id'=>$session)+$window,array('id'=>$next)+$window);
+$claims=array('sub'=>'parent-a','email_verified'=>true);
+$one=array(array('child_id'=>$first,'group_id'=>'1'));
+$two=array(array('child_id'=>$second,'group_id'=>'3'));
+expect(surfside_kids_attendance_selection(array_merge($one,$one)),null,'duplicate child selection rejected');
+expect(surfside_kids_attendance_selection(array()),null,'empty selection rejected');
+expect(is_wp_error(surfside_kids_record_test_attendance(array('sub'=>'not-allowed','email_verified'=>true),$session,$one)),true,'unallowlisted identity denied');
+expect(is_wp_error(surfside_kids_record_test_attendance(array_replace($claims,array('email_verified'=>false)),$session,$one)),true,'unverified identity denied');
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$session,array(array('child_id'=>$other,'group_id'=>'1')))),true,'cross-household child denied');
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$session,array(array('child_id'=>$first,'group_id'=>'2')))),true,'unavailable ministry denied');
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,str_repeat('d',32),$one)),true,'unknown session denied');
+$before=$wpdb->rows;
+$wpdb->fail_table='fixture_surfside_kids_attendance';
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$session,$one)),true,'attendance failure rolls back claim');
+expect($wpdb->rows,$before,'no partial attendance or orphan code');
+$wpdb->fail_table='';
+$wpdb->reconnect_table='fixture_surfside_kids_attendance';
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$session,$one)),true,'connection loss denies write');
+expect($wpdb->rows,$before,'no autocommitted attendance after connection loss');
+$wpdb->reconnect_table='';
+$receipt=surfside_kids_record_test_attendance($claims,$session,$one);
+expect($receipt['new_count'],1,'first child recorded');
+expect(preg_match('/\A[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}\z/',$receipt['security_code']),1,'unambiguous six-character code');
+$repeat=surfside_kids_record_test_attendance($claims,$session,$one);
+expect($repeat['new_count'],0,'repeat does not duplicate');
+expect($repeat['security_code'],$receipt['security_code'],'repeat retains code');
+$sibling=surfside_kids_record_test_attendance($claims,$session,$two);
+expect($sibling['new_count'],1,'sibling can check in separately');
+expect($sibling['security_code'],$receipt['security_code'],'siblings share same session code');
+expect(count($wpdb->rows['fixture_surfside_kids_attendance']),2,'one attendance per child');
+expect(count($wpdb->rows['fixture_surfside_kids_session_claims']),1,'one family code per session');
+expect($wpdb->rows['fixture_surfside_kids_attendance'][1]['requires_label'],0,'youth group policy captured without label');
+expect($wpdb->rows['fixture_surfside_kids_attendance'][0]['actor_firebase_hash'],$hash_a,'actor recorded');
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$session,array(array('child_id'=>$first,'group_id'=>'3')))),true,'repeat cannot change group');
+$other_receipt=surfside_kids_record_test_attendance(array('sub'=>'parent-b','email_verified'=>true),$session,array(array('child_id'=>$other,'group_id'=>'1')));
+expect($other_receipt['security_code']!==$receipt['security_code'],true,'different households have distinct codes within session');
+$wpdb->rows['fixture_surfside_kids_sessions'][0]['state']='closed';
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$session,$one)),true,'closed session denies even repeat');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$first,'subject_id'=>$guardian,
+    'kind'=>'guardian_manage','revision'=>2,'state'=>'revoked','details'=>'[]');
+$next_receipt=surfside_kids_record_test_attendance($claims,$next,$one);
+expect($next_receipt['new_count'],1,'check-in permission independent of profile management');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$second,'subject_id'=>$guardian,
+    'kind'=>'restriction','revision'=>1,'state'=>'removal_requested','details'=>'[]');
+$before=$wpdb->rows;
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$next,array_merge($one,$two))),true,'pending restriction denies entire batch');
+expect($wpdb->rows,$before,'restricted batch unchanged');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$first,'subject_id'=>$guardian,
+    'kind'=>'guardian_checkin','revision'=>2,'state'=>'revoked','details'=>'[]');
+expect(is_wp_error(surfside_kids_record_test_attendance($claims,$next,$one)),true,'revoked check-in grant denied');
+expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no printing triggered');
+echo "Synthetic attendance and family security code checks passed.\n";
