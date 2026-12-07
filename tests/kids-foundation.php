@@ -69,9 +69,11 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 13;
 expect(surfside_kids_operational(), false, 'schema v13 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 14;
 expect(surfside_kids_operational(), false, 'schema v14 requires explicit upgrade');
-$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 16;
-expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 15;
+expect(surfside_kids_operational(), false, 'schema v15 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 17;
+expect(surfside_kids_operational(), false, 'unknown schema fails closed');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 16;
 expect(surfside_kids_can_operate(), true, 'admin enabled with matching schema');
 $options['surfside_tools_custom_roles'] = array('kids-volunteer'=>'Kids Volunteer','kids-manager'=>'Kids Manager');
 $options['surfside_tools_role_matrix'] = array(
@@ -859,7 +861,7 @@ echo "Simplified printing display checks passed.\n";
 // Family storage is additive, transactional and does not establish access rights.
 $family_tables=surfside_kids_family_table_names();
 expect(count($family_tables),12,'family, care, pickup, safety and parent account tables');
-expect(count(surfside_kids_table_names()),19,'retain existing tables and add attendance storage');
+expect(count(surfside_kids_table_names()),20,'retain existing tables and add dedicated station credentials');
 $family_sql=implode("\n",surfside_kids_family_schema_sql());
 expect(substr_count($family_sql,'ENGINE=InnoDB'),12,'transactional family storage');
 expect(str_contains($family_sql,'PRIMARY KEY  (family_id,child_id)'),true,'children may belong to multiple households without duplicate membership');
@@ -911,7 +913,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v15 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v16 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -947,13 +949,17 @@ expect(surfside_kids_verify_schema($failure),false,'legacy group engine fails ve
 expect($failure,'engine_required:groups','diagnostic identifies group storage engine');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'explicit upgrade converts legacy configuration');
 expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB'),'only two permitted plugin tables converted');
-expect(surfside_kids_verify_schema($failure),true,'v15 verified after conversion');
+expect(surfside_kids_verify_schema($failure),true,'v16 verified after conversion');
 expect($failure,null,'verification clears previous diagnostic');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'retry is safe');
 expect(count($wpdb->alters),2,'no redundant engine conversions');
 $wpdb->engines[$wpdb->options]='MyISAM';
-expect(surfside_kids_verify_schema($failure),false,'nontransactional WordPress options fail closed');
-expect($failure,'engine_required:options','core storage failure identified');
+expect(surfside_kids_verify_schema($failure),true,'nontransactional WordPress options no longer block upgrade');
+expect($failure,null,'no core engine requirement');
+$wpdb->engines[$tables['station_credentials']]='MyISAM';
+expect(surfside_kids_verify_schema($failure),false,'credential storage must be transactional');
+expect($failure,'engine_required:station_credentials','dedicated storage failure identified');
+$wpdb->engines[$tables['station_credentials']]='InnoDB';
 expect(count($wpdb->alters),2,'core table never altered');
 $wpdb->engines[$wpdb->options]='InnoDB';
 $wpdb->engines[$tables['stations']]='MyISAM';
@@ -2247,12 +2253,32 @@ echo "Parent check-in preparation checks passed.\n";
 function wp_salt($scheme='auth') { return 'synthetic-site-signing-key-not-a-production-secret-'.$scheme; }
 class KidsStationFixture {
     public $prefix='fixture_';
+    public $options='fixture_options';
+    public $credentials=array();
+    public $fail_migration=false;
+    public function get_col($sql) { return array_keys($this->rows); }
+    public function get_var($query) {
+        if (str_starts_with($query[0],'SELECT option_value FROM fixture_options')) {
+            $value=get_option($query[1][0],false);
+            return $value===false?null:serialize($value);
+        }
+        throw new RuntimeException('Unexpected station get_var');
+    }
+    public function query($query) {
+        if (!str_starts_with($query[0],'INSERT INTO fixture_surfside_kids_station_credentials')) throw new RuntimeException('Unexpected station write');
+        if ($this->fail_migration) return false;
+        $id=$query[1][0];
+        if (str_contains($query[0],'UPDATE station_id=station_id') && isset($this->credentials[$id])) return 0;
+        $this->credentials[$id]=array('digest'=>$query[1][1] ?? null,'generation'=>$query[1][2] ?? null);
+        return 1;
+    }
     public $last_error='';
     public $reads=0;
     public $rows=array();
     public function prepare($sql,...$args) { return array($sql,$args); }
     public function get_row($query,$mode) {
         $this->reads++;
+        if (str_contains($query[0],'FROM fixture_surfside_kids_station_credentials')) return $this->credentials[$query[1][0]] ?? null;
         return $this->rows[$query[1][0]] ?? null;
     }
 }
@@ -2378,23 +2404,57 @@ expect($routes['surfside/v1/kids-station/browser-qr']['permission_callback'],'su
 echo "Persistent station browser pairing checks passed.\n";
 
 
+// Upgrade from legacy options storage preserves the browser's existing generation.
+$wpdb=new KidsStationFixture();
+$wpdb->rows=array(1=>array('id'=>1,'slug'=>'test-one','name'=>'Station One','location'=>'Lobby','enabled'=>1,'mode'=>'qr_only','printer_id'=>1),
+    2=>array('id'=>2,'slug'=>'test-two','name'=>'Station Two','location'=>'Nursery','enabled'=>1,'mode'=>'interactive','printer_id'=>2));
+$legacy=array('digest'=>hash('sha256',$secret),'generation'=>str_repeat('9',32));
+update_option(surfside_kids_station_credential_key(1),$legacy,false);
+delete_option(surfside_kids_station_credential_key(2));
+$old_browser_token=str_repeat('8',64);
+update_option(surfside_kids_browser_credential_key(1),array('digest'=>hash('sha256',$old_browser_token),'generation'=>$legacy['generation']),false);
+$failure=null;
+$wpdb->fail_migration=true;
+expect(surfside_kids_migrate_station_credentials($failure),false,'failed credential copy gates upgrade');
+expect($failure,'migration:station_credentials','credential migration diagnostic');
+expect(get_option(surfside_kids_station_credential_key(1),false),$legacy,'legacy pairing not lost after failed migration');
+$wpdb->fail_migration=false;
+expect(surfside_kids_migrate_station_credentials($failure),true,'legacy credential copied successfully');
+expect(surfside_kids_station_credential(1),$legacy,'same generation and digest preserved');
+expect(surfside_kids_station_credential(2),null,'unpaired station remains unpaired');
+expect(surfside_kids_browser_context('1.'.$old_browser_token)['station']['id'],1,'existing browser pairing still works');
+expect(surfside_kids_station_revoke(1),'station_revoked','canonical revocation writes tombstone');
+expect(surfside_kids_migrate_station_credentials($failure),true,'retry does not restore legacy secret');
+expect(surfside_kids_station_credential(1),null,'revoked credential cannot be resurrected');
+expect(is_wp_error(surfside_kids_browser_context('1.'.$old_browser_token)),true,'revoked browser denied after retry');
+echo "Legacy station credential migration checks passed.\n";
+
+
+
 // Station-authorized completion uses current DB configuration rather than cached options.
 class KidsCompletionFixture extends KidsAttendanceFixture {
     public $options='fixture_options';
-    public $station_options=array();
+    public $station_credentials=array();
     public $station_rows=array();
     public $station_reads=0;
     public $expire_before_commit=false;
-    public function get_var($query) {
-        if (str_starts_with($query[0],'SELECT option_value FROM fixture_options')) {
-            if ($this->snapshot===null || $this->marker!==$query[1][1]) return null;
-            $this->station_reads++;
-            if ($this->expire_before_commit && $this->station_reads%2===0) return null;
-            return isset($this->station_options[$query[1][0]])?serialize($this->station_options[$query[1][0]]):null;
+    public function query($query) {
+        if (is_array($query) && str_starts_with($query[0],'INSERT INTO fixture_surfside_kids_station_credentials')) {
+            $id=$query[1][0];
+            $this->station_credentials[$id]=array('digest'=>$query[1][1] ?? null,'generation'=>$query[1][2] ?? null);
+            return 1;
         }
-        return parent::get_var($query);
+        return parent::query($query);
     }
     public function get_row($query,$mode) {
+        if (str_contains($query[0],'FROM fixture_surfside_kids_station_credentials')) {
+            if (str_contains($query[0],'FOR UPDATE')) {
+                if ($this->snapshot===null || $this->marker!==$query[1][1]) return null;
+                $this->station_reads++;
+                if ($this->expire_before_commit && $this->station_reads%2===0) return null;
+            }
+            return $this->station_credentials[$query[1][0]] ?? null;
+        }
         if (str_contains($query[0],'FROM fixture_surfside_kids_stations WHERE')) {
             if (str_contains($query[0],'FOR UPDATE') && ($this->snapshot===null || $this->marker!==$query[1][1])) return null;
             return $this->station_rows[$query[1][0]] ?? null;
@@ -2416,25 +2476,24 @@ $wpdb->rows['fixture_surfside_kids_sessions']=array(array('id'=>$session,'state'
 $wpdb->station_rows[1]=array('id'=>1,'slug'=>'test-one','name'=>'Test station','location'=>'Lobby','enabled'=>1,'mode'=>'qr_only','printer_id'=>1);
 $role='kids-manager'; $logged_in=true; $ssl=true;
 expect(surfside_kids_station_pair(1,str_repeat('d',64)),'station_paired','configure synthetic completion station');
-$key=surfside_kids_station_credential_key(1);
-$wpdb->station_options[$key]=surfside_kids_station_credential(1);
+$key=1;
 $claims=array('sub'=>'parent-a','email_verified'=>true);
 $one=array(array('child_id'=>$first,'group_id'=>'1'));
 $two=array(array('child_id'=>$second,'group_id'=>'3'));
-$scan=surfside_kids_station_scan_token(1,$wpdb->station_options[$key]['generation'],time());
+$scan=surfside_kids_station_scan_token(1,$wpdb->station_credentials[$key]['generation'],time());
 $body=array('session_id'=>$session,'children'=>$one,'print_guardian_tag'=>true,'scan_token'=>$scan);
 $before=$wpdb->rows;
 expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_diff_key($body,array('scan_token'=>true)))),true,'station token required');
 expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('scan_token'=>'invalid')))),true,'malformed scan denied');
-expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('scan_token'=>surfside_kids_station_scan_token(1,$wpdb->station_options[$key]['generation'],time()-120))))),true,'expired scan denied');
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('scan_token'=>surfside_kids_station_scan_token(1,$wpdb->station_credentials[$key]['generation'],time()-120))))),true,'expired scan denied');
 expect(is_wp_error(surfside_kids_parent_checkin_complete(array('sub'=>'not-allowed','email_verified'=>true),$body)),true,'non-preview identity denied');
 expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($body,array('children'=>array(array('child_id'=>$other,'group_id'=>'1')))))),true,'other household denied');
 expect($wpdb->rows,$before,'denied attempts have no writes');
-$stored=$wpdb->station_options[$key];
-$wpdb->station_options[$key]['generation']=str_repeat('f',32);
-expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'fresh database generation overrides stale cached option');
+$stored=$wpdb->station_credentials[$key];
+$wpdb->station_credentials[$key]['generation']=str_repeat('f',32);
+expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'canonical credential rotation invalidates prior scan');
 expect($wpdb->rows,$before,'revoked scan leaves no attendance');
-$wpdb->station_options[$key]=$stored;
+$wpdb->station_credentials[$key]=$stored;
 $wpdb->station_reads=0; $wpdb->expire_before_commit=true;
 expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,$body)),true,'authorization lost before commit aborts');
 expect($wpdb->rows,$before,'late station denial rolls back claim and attendance');
