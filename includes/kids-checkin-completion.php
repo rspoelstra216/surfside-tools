@@ -3,8 +3,8 @@
 if (!defined('ABSPATH')) { exit; }
 
 /** Read current station configuration and signing generation under the existing
- * attendance transaction. Bypass cached WordPress options for revocation checks.
- * Schema v15 explicitly verifies InnoDB for these locks.
+ * attendance transaction. Lock the canonical Kids credential row for revocation checks.
+ * Schema v16 explicitly verifies InnoDB for these locks.
  */
 function surfside_kids_completion_station($token,$marker) {
     if (!is_ssl() || !surfside_kids_operational() ||
@@ -12,13 +12,8 @@ function surfside_kids_completion_station($token,$marker) {
         return null;
     global $wpdb;
     $id=(int)$parts[1];
-    $raw=$wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options}
-        WHERE option_name=%s AND @surfside_kids_registration=%s FOR UPDATE",surfside_kids_station_credential_key($id),$marker));
-    if ($wpdb->last_error || !is_string($raw)) return null;
-    $record=@unserialize($raw,array('allowed_classes'=>false));
-    if (!is_array($record) || !is_string($record['generation'] ?? null) ||
-        !preg_match('/\A[0-9a-f]{32}\z/',$record['generation']) ||
-        !is_string($record['digest'] ?? null) || !preg_match('/\A[0-9a-f]{64}\z/',$record['digest'])) return null;
+    $record=surfside_kids_station_credential_row($id,$marker);
+    if (!surfside_kids_station_credential_valid($record)) return null;
     $t=surfside_kids_table_names();
     $station=$wpdb->get_row($wpdb->prepare("SELECT id,enabled,mode FROM {$t['stations']} WHERE id=%d
         AND @surfside_kids_registration=%s FOR UPDATE",$id,$marker),ARRAY_A);
