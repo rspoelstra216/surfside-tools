@@ -61,14 +61,13 @@ function surfside_kids_calendar_session_generate($raw) {
         if ($fields['closes_at']<=$now) continue;
         $id=surfside_kids_calendar_session_id($event_id,$date);
         if (isset($candidates[$id])) return 'calendar_session_invalid';
-        $candidates[$id]=array($candidate,$fields);
+        $candidates[$id]=$fields;
     }
     if (!$candidates) return 'calendar_session_none';
     global $wpdb;
     $table=surfside_kids_table_names()['sessions'];
     $created=0; $review=false;
-    foreach ($candidates as $id=>$pair) {
-        list($candidate,$fields)=$pair;
+    foreach ($candidates as $id=>$fields) {
         $existing=$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%s",$id),ARRAY_A);
         if ($wpdb->last_error) return 'calendar_session_failed';
         if ($existing) {
@@ -76,7 +75,7 @@ function surfside_kids_calendar_session_generate($raw) {
             if (!surfside_kids_family_values_match($existing,$fields)) $review=true;
             continue;
         }
-        $result=surfside_kids_session_create($id,$candidate);
+        $result=surfside_kids_session_persist($id,$fields);
         if ($result==='session_created') $created++;
         elseif ($result==='session_duplicate') {
             $existing=$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%s",$id),ARRAY_A);
