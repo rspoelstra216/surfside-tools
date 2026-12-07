@@ -1590,6 +1590,10 @@ class KidsParentFixture extends KidsFamilyManagementFixture {
     }
     public function get_results($query,$mode) {
         if (is_string($query) && str_starts_with($query,'SELECT id,name,eligibility_guidance')) return array(array('id'=>1,'name'=>'Kids Cove','eligibility_guidance'=>'Elementary'));
+        if (is_array($query) && str_starts_with($query[0],'SELECT child_id FROM fixture_surfside_kids_family_children WHERE family_id=')) {
+            return array_values(array_map(static function($r){return array('child_id'=>$r['child_id']);},
+                array_filter($this->rows['fixture_surfside_kids_family_children'] ?? array(),static function($r)use($query){return $r['family_id']===$query[1][0];})));
+        }
         if (is_array($query) && str_starts_with($query[0],'SELECT c.id,c.first_name')) {
             $account=$this->get_row(array('SELECT uid_hash FROM fixture_surfside_kids_parent_accounts',array($query[1][0])),$mode);
             if (!$account || $account['state']!=='active') return array();
@@ -1794,3 +1798,60 @@ expect(surfside_kids_invite_staff('revoke',$family,$guardian,true)['action'],'re
 expect(is_wp_error(surfside_kids_parent_profile($hash_b)),true,'revoked account denied');
 expect(surfside_kids_invite_staff('issue',$family,$guardian,true),null,'revoked account cannot silently relink');
 echo "Parent invitation and account revocation fixture checks passed.\n";
+
+
+// Additional family members: full household scope, explicit attestations, no implicit guardian grants.
+$wpdb=new KidsParentFixture();
+$a=surfside_kids_parent_register($hash_a,$parent_raw);
+expect($a['status'],'registered','member fixture family created');
+$account=surfside_kids_parent_account($hash_a);
+$family=$account['family_id']; $self=$account['guardian_id']; $original_child=$a['children'][0]['id'];
+$options=surfside_kids_parent_member_options($hash_a);
+expect($options['can_add_child'],true,'full-scope parent can add child');
+expect($options['can_add_guardian'],true,'full-scope parent can add guardian');
+expect(is_wp_error(surfside_kids_parent_member_options($hash_b)),true,'unbound account cannot add members');
+$adult=array('action'=>'add_guardian','revision'=>$options['revision'],'confirm_test_data'=>true,'confirm_authority'=>true,
+    'profile'=>array('first_name'=>'Other','last_name'=>'Parent','phone'=>'555-0101','email'=>'other@example.invalid'));
+$before=$wpdb->rows;
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,array_replace($adult,array('confirm_authority'=>false)))),true,'authority required');
+expect(is_wp_error(surfside_kids_parent_member_add($hash_b,$adult)),true,'other account denied');
+$wpdb->fail_table='fixture_surfside_kids_family_audit';
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$adult)),true,'audit failure rolls back guardian');
+expect($wpdb->rows,$before,'no partial guardian writes');
+$wpdb->fail_table='';
+expect(surfside_kids_parent_member_add($hash_a,$adult)['status'],'registered','guardian added');
+expect(count($wpdb->rows['fixture_surfside_kids_guardians']),2,'second guardian exists');
+expect($wpdb->rows['fixture_surfside_kids_parent_accounts'],$before['fixture_surfside_kids_parent_accounts'],'no new account');
+expect($wpdb->rows['fixture_surfside_kids_safety_events'],$before['fixture_surfside_kids_safety_events'],'no new guardian safety grants');
+expect($wpdb->rows['fixture_surfside_kids_pickup_events'],$before['fixture_surfside_kids_pickup_events'],'no new guardian pickup');
+expect($wpdb->rows['fixture_surfside_kids_child_guardians'],$before['fixture_surfside_kids_child_guardians'],'no inferred relationships');
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$adult)),true,'old revision cannot be replayed');
+$adult['revision']=surfside_kids_parent_member_options($hash_a)['revision'];
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$adult)),true,'duplicate guardian name rejected');
+$child=array('action'=>'add_child','revision'=>$adult['revision'],'confirm_test_data'=>true,'confirm_authority'=>true,
+    'profile'=>array_replace($parent_raw['children'][0],array('first_name'=>'New')));
+$bad=$child; $bad['profile']['preferred_group_id']='999';
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$bad)),true,'disabled or absent group denied');
+$before=$wpdb->rows;
+$wpdb->fail_table='fixture_surfside_kids_family_audit';
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$child)),true,'audit failure rolls back child');
+expect($wpdb->rows,$before,'no partial child or grant writes');
+$wpdb->fail_table='';
+$updated=surfside_kids_parent_member_add($hash_a,$child);
+expect(count($updated['children']),2,'new child visible to submitting guardian');
+$new_id='';
+foreach ($updated['children'] as $row) if ($row['id']!==$original_child) $new_id=$row['id'];
+expect(surfside_kids_family_id_valid($new_id),true,'new child has distinct server ID');
+$events=array_values(array_filter($wpdb->rows['fixture_surfside_kids_safety_events'],static function($e)use($new_id){return $e['child_id']===$new_id;}));
+expect(count($events),2,'only initial manage and checkin grants for new child');
+foreach ($events as $e) expect($e['subject_id'],$self,'new child grants only to submitting guardian');
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$child)),true,'replay rejected');
+$child['revision']=surfside_kids_parent_member_options($hash_a)['revision'];
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$child)),true,'duplicate child name rejected');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$original_child,'subject_id'=>$self,
+    'kind'=>'guardian_manage','revision'=>2,'state'=>'revoked','details'=>'[]','actor_user_id'=>1,'recorded_at'=>'2026-12-06 00:00:00');
+expect(is_wp_error(surfside_kids_parent_member_options($hash_a)),true,'partial child management denies additions');
+$before=$wpdb->rows;
+expect(is_wp_error(surfside_kids_parent_member_add($hash_a,$child)),true,'scope rechecked under lock');
+expect($wpdb->rows,$before,'denied request cannot mutate family');
+echo "Parent additional member checks passed.\n";
