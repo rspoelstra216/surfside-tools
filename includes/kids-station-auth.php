@@ -148,7 +148,7 @@ function surfside_kids_station_pairing_form($row) {
     $id=(int)$row['id']; $record=surfside_kids_station_credential($id);
     $url=surfside_kids_dashboard_url('settings');
     ?>
-    <details class="surfside-kids-equipment-entry">
+    <details class="surfside-kids-equipment-entry surfside-kids-station-pairing">
         <summary>Station display pairing — <?php echo $record?'Configured':'Not configured'; ?></summary>
         <p><a href="<?php echo esc_url(surfside_kids_station_display_url()); ?>" target="_blank" rel="noopener noreferrer">Open station display</a> (opens a new tab)</p>
         <p class="surfside-staff-muted">Station ID: <?php echo esc_html((string)$id); ?>. This is a separate display credential, not a staff login. Scan completion is disabled during the preview.</p>
