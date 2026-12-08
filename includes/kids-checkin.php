@@ -603,3 +603,5 @@ require_once __DIR__ . '/kids-station-auth.php';
 require_once __DIR__ . '/kids-station-browser.php';
 require_once __DIR__ . '/kids-station-display.php';
 require_once __DIR__ . '/kids-checkin-completion.php';
+
+require_once __DIR__ . '/kids-label-payload.php';
