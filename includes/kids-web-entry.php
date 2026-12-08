@@ -1,0 +1,110 @@
+<?php
+/** Public scan entry only. No family lookup, identity grant, attendance or print writes. */
+if (!defined('ABSPATH')) { exit; }
+
+const SURFSIDE_KIDS_WEB_ENTRY = 'https://surfsidefellowship.org/?surfside_kids_checkin=';
+const SURFSIDE_KIDS_WEB_COOKIE = '__Host-surfside_kids_checkin';
+const SURFSIDE_KIDS_WEB_TTL = 900;
+
+/** Only switch the display to universal QR on the origin supported by the app. */
+function surfside_kids_web_qr_enabled() {
+    return home_url('/') === 'https://surfsidefellowship.org/';
+}
+
+function surfside_kids_web_sign($body,$generation) {
+    return hash_hmac('sha256','surfside-kids-web-entry-v1|'.$body.'|'.$generation,wp_salt('auth'));
+}
+
+/** Exchange a currently valid QR for a separate, station-only browser credential. */
+function surfside_kids_web_issue($token,$now=null) {
+    $now=$now ?? time();
+    $station=surfside_kids_station_scan_validate($token,$now);
+    if (is_wp_error($station)) return null;
+    $id=(int)$station['id'];
+    $credential=surfside_kids_station_credential($id);
+    // Bind issuance to the same credential that authorized this scan.
+    $parts=explode('.',$token);
+    if (!$credential || !hash_equals(surfside_kids_station_scan_signature($id,(int)$parts[2],$credential['generation']),$parts[3])) return null;
+    $body='v1.'.$id.'.'.($now+SURFSIDE_KIDS_WEB_TTL).'.'.bin2hex(random_bytes(16));
+    return $body.'.'.surfside_kids_web_sign($body,$credential['generation']);
+}
+
+function surfside_kids_web_context($cookie,$now=null) {
+    if (!is_ssl() || !surfside_kids_operational()) return null;
+    $now=$now ?? time();
+    if (!is_string($cookie) || !preg_match('/\Av1\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,10})\.([0-9a-f]{32})\.([0-9a-f]{64})\z/',$cookie,$p)) return null;
+    $expires=(int)$p[2];
+    if ($expires<=$now || $expires>$now+SURFSIDE_KIDS_WEB_TTL) return null;
+    $id=(int)$p[1];
+    $credential=surfside_kids_station_credential($id);
+    $body='v1.'.$p[1].'.'.$p[2].'.'.$p[3];
+    if (!$credential || !hash_equals(surfside_kids_web_sign($body,$credential['generation']),$p[4])) return null;
+    $station=surfside_kids_station_record($id);
+    if (!$station || (int)$station['enabled']!==1 || !isset(surfside_kids_station_modes()[$station['mode']])) return null;
+    return array('station'=>$station,'expires_at'=>$expires);
+}
+
+function surfside_kids_web_entry_document() {
+    if (!isset($_GET['surfside_kids_checkin'])) return;
+    // This early exit is strictly scoped to the explicit entry parameter.
+    nocache_headers();
+    header('Cache-Control: private, no-store, max-age=0',true);
+    header('Referrer-Policy: no-referrer');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header("Content-Security-Policy: default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    header('Content-Type: text/html; charset=UTF-8');
+    $context=null;
+    $value=$_GET['surfside_kids_checkin'];
+    if (!is_ssl() || !surfside_kids_operational() || !surfside_kids_web_qr_enabled()) {
+        status_header(503);
+        $message='Web check-in is unavailable. Please ask a volunteer for assistance.';
+    } elseif (($_SERVER['REQUEST_METHOD'] ?? '')!=='GET') {
+        status_header(405);
+        header('Allow: GET');
+        $message='Please scan the station QR code to begin.';
+    } elseif ($value!=='1') {
+        $session=is_string($value)?surfside_kids_web_issue(wp_unslash($value)):null;
+        if ($session && setcookie(SURFSIDE_KIDS_WEB_COOKIE,$session,array('expires'=>time()+SURFSIDE_KIDS_WEB_TTL,
+            'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax'))) {
+            // Remove the QR token from the visible URL before the next step.
+            wp_safe_redirect(SURFSIDE_KIDS_WEB_ENTRY.'1',303);
+            exit;
+        }
+        status_header(400);
+        $message='This station code is expired or unavailable. Scan the current code to begin.';
+    } else {
+        $context=surfside_kids_web_context($_COOKIE[SURFSIDE_KIDS_WEB_COOKIE] ?? null);
+        status_header($context?200:401);
+        $message=$context?'Your check-in station is connected.':'Your check-in session has expired or is unavailable. Scan the current station code to begin.';
+    }
+    $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
+    ?>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="robots" content="noindex,nofollow,noarchive">
+    <title>Surfside Kids Check In</title>
+    <link rel="stylesheet" href="<?php echo esc_url($css); ?>">
+</head>
+<body>
+<main>
+    <header><p class="eyebrow">SURFSIDE KIDS</p><h1>Kids Check In</h1><p>Welcome! We are glad you are here.</p></header>
+    <section id="station-setup">
+        <h2><?php echo esc_html($context?'Station connected':'Check-in unavailable'); ?></h2>
+        <p><?php echo esc_html($message); ?></p>
+        <?php if ($context): ?>
+            <p><strong><?php echo esc_html($context['station']['name']); ?></strong></p>
+            <p class="preview">Development preview — phone lookup and guest registration are not enabled yet.</p>
+            <p>No attendance has been recorded and no labels have been printed. Use the Surfside app or ask a volunteer for assistance.</p>
+        <?php endif; ?>
+    </section>
+</main>
+</body>
+</html>
+    <?php
+    exit;
+}
+add_action('template_redirect','surfside_kids_web_entry_document',-11);
