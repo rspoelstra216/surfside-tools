@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 17;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 18;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -186,7 +186,7 @@ function surfside_kids_schema_sql() {
             UNIQUE KEY claim_id (claim_id),
             UNIQUE KEY active_printer_id (active_printer_id),
             KEY created_at (created_at)
-        ) $collate;",
+        ) ENGINE=InnoDB $collate;",
     ), surfside_kids_family_schema_sql());
 }
 
@@ -227,7 +227,7 @@ function surfside_kids_schema_engine($table) {
 function surfside_kids_upgrade_configuration_engines(&$failure) {
     global $wpdb;
     $tables=surfside_kids_table_names();
-    foreach (array('groups','stations','printers') as $key) {
+    foreach (array('groups','stations','printers','print_jobs') as $key) {
         $table=$tables[$key];
         $engine=surfside_kids_schema_engine($table);
         if ($engine===null) return surfside_kids_schema_failure($failure,$key,'engine_unreadable');
@@ -300,6 +300,9 @@ function surfside_kids_verify_schema(&$failure=null) {
             if (($unique['PRIMARY'] ?? array()) !== array(1 => 'job_id') ||
                 ($unique['active_printer_id'] ?? array()) !== array(1 => 'active_printer_id') ||
                 ($unique['claim_id'] ?? array()) !== array(1 => 'claim_id')) return surfside_kids_schema_failure($failure,$key,'indexes');
+            $engine=surfside_kids_schema_engine($table);
+            if ($engine===null) return surfside_kids_schema_failure($failure,$key,'engine_unreadable');
+            if (strcasecmp($engine,'InnoDB')!==0) return surfside_kids_schema_failure($failure,$key,'engine_required');
             continue;
         }
         if (in_array($key,array('groups','stations','printers'),true)) {
@@ -377,7 +380,7 @@ function surfside_kids_handle_foundation_action() {
             surfside_kids_dashboard_url('settings')) . '#surfside-kids-print-service', 303);
         exit;
     }
-    if (in_array($action, array('queue_test_print','queue_protocol_test','queue_live_test','cancel_live_test','cancel_test_print'), true)) {
+    if (in_array($action, array('queue_test_print','queue_protocol_test','queue_live_test','queue_family_test','cancel_live_test','cancel_test_print'), true)) {
         $result = surfside_kids_handle_print_queue_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
             surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-queue', 303);
@@ -494,6 +497,7 @@ function surfside_kids_foundation_shortcode() {
         'equipment_failed'=>'Configuration could not be saved or loaded. Review the database before retrying.',
         'print_queued'=>'Development test queued.',
         'print_live_queued'=>'Test print queued.',
+        'print_family_queued'=>'Family test print authorized.',
         'print_protocol_queued'=>'Simulated test queued.',
         'print_duplicate'=>'This request already exists; no duplicate job was created.',
         'print_cancelled'=>'Test cancelled.',
@@ -543,7 +547,7 @@ function surfside_kids_foundation_shortcode() {
                 <?php if ($configure) : ?>
                     <div class="surfside-kids-actions">
                         <?php if (!$ready && $installed < SURFSIDE_KIDS_SCHEMA_VERSION && $installed>0) : ?>
-                            <p class="surfside-staff-muted">The explicit upgrade may convert the Kids ministry group and station tables to InnoDB and migrates station credentials into Kids-owned storage. It will not alter WordPress core tables. Back up the database before upgrading.</p>
+                            <p class="surfside-staff-muted">The explicit upgrade may convert Kids configuration and print job tables to InnoDB and migrates station credentials into Kids-owned storage. It will not alter WordPress core tables. Back up the database before upgrading.</p>
                         <?php endif; ?>
                         <?php if (!$ready && $installed < SURFSIDE_KIDS_SCHEMA_VERSION) surfside_kids_foundation_button('install', $installed > 0 ? 'Upgrade database foundation' : 'Install database foundation', true); ?>
                         <?php if ($ready && !$enabled) surfside_kids_foundation_button('enable', 'Enable development module', true); ?>
@@ -605,3 +609,5 @@ require_once __DIR__ . '/kids-station-display.php';
 require_once __DIR__ . '/kids-checkin-completion.php';
 
 require_once __DIR__ . '/kids-label-payload.php';
+
+require_once __DIR__ . '/kids-family-print.php';
