@@ -18,7 +18,7 @@ function surfside_kids_with_family_print_context($id,$record,$callback) {
     try {
         if (!surfside_kids_print_job_id_valid($id)) return $error();
         $intent=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['print_intents']} WHERE id=%s",$id),ARRAY_A);
-        if ($wpdb->last_error || !$intent || $intent['state']!=='held' ||
+        if ($wpdb->last_error || !$intent || !in_array($intent['state'],array('held','auto_pending'),true) ||
             !surfside_kids_live_count_supported((int)$intent['label_count']) ||
             !in_array($intent['printer_slug'],$record['printers'],true)) return $error();
         $marker=bin2hex(random_bytes(16));
@@ -79,23 +79,72 @@ function surfside_kids_queue_family_test($id) {
     if (!surfside_kids_can_manage() || !surfside_kids_can_configure_module() || !is_ssl()) return 'denied';
     $record=surfside_kids_print_service_credential();
     if (!$record) return 'print_invalid';
-    $result=surfside_kids_with_family_print_context($id,$record,static function($intent,$job,$json,$marker,$t) {
+    $result=surfside_kids_promote_family_test($id,$record,false);
+    return is_wp_error($result)?'print_invalid':$result;
+}
+
+/** Automatic promotion is only for newly created eligible intents, never old held rows. */
+function surfside_kids_promote_family_test($id,$record,$automatic,$slug=null) {
+    return surfside_kids_with_family_print_context($id,$record,static function($intent,$job,$json,$marker,$t) use($automatic,$slug) {
         global $wpdb;
+        if ($automatic && ($intent['state']!=='auto_pending' || $intent['printer_slug']!==$slug ||
+            !surfside_kids_auto_intent_fresh($intent))) return surfside_kids_claim_error(409,'Automatic request expired or changed.');
+        if (!$automatic && $intent['state']!=='held') return 'print_invalid';
         if ($job) return surfside_kids_family_print_job_matches($job,$intent)?'print_duplicate':'print_invalid';
         $now=gmdate('Y-m-d H:i:s');
         $ok=surfside_kids_family_insert($t['print_jobs'],array(
             'job_id'=>$intent['id'],'printer_id'=>(int)$intent['printer_id'],'printer_slug'=>$intent['printer_slug'],
             'profile'=>$intent['profile'],'kind'=>'family_test','label_count'=>(int)$intent['label_count'],
             'state'=>'queued','dispatch_eligible'=>1,'active_printer_id'=>(int)$intent['printer_id'],
-            'created_at'=>$now,'updated_at'=>$now,'reason'=>'family_test_authorized',
+            'created_at'=>$automatic?$intent['created_at']:$now,'updated_at'=>$now,
+            'reason'=>$automatic?'family_test_auto_queued':'family_test_authorized',
             'claim_id'=>null,'claim_generation'=>null,'live_evidence'=>null),$marker);
         // Unique active_printer_id excludes concurrent synthetic or family jobs.
         return $ok?'print_family_queued':surfside_kids_claim_error(409,'Printer busy or request changed.');
     });
-    return is_wp_error($result)?'print_invalid':$result;
 }
 
+function surfside_kids_auto_intent_fresh($intent) {
+    $created=strtotime(($intent['created_at'] ?? '').' UTC');
+    return $created!==false && $created<=time() && time()-$created<=600;
+}
+
+/** Only the scoped family worker promotes new intents, oldest first, when its printer slot is free. */
 function surfside_kids_family_claim_receive($request) {
+    global $wpdb;
+    $record=surfside_kids_print_service_authenticate($request);
+    if (is_wp_error($record)) return $record;
+    $body=surfside_kids_claim_body($request,array('protocol_version','printer_id','claim_id'));
+    if (!$body) return surfside_kids_claim_error(400,'Invalid family claim request.');
+    $slug=$body['printer_id'];
+    if (!in_array($slug,$record['printers'],true)) return surfside_kids_claim_error(403,'Printer outside credential scope.');
+    $prior=surfside_kids_claim_read('claim_id',$body['claim_id']);
+    if ($wpdb->last_error) return surfside_kids_claim_error(503,'Claim lookup unavailable.');
+    if ($prior) return surfside_kids_live_claim_receive($request,'family_test');
+    $active=surfside_kids_claim_read('printer_slug',$slug);
+    if ($wpdb->last_error) return surfside_kids_claim_error(503,'Queue lookup unavailable.');
+    if ($active) return surfside_kids_live_claim_receive($request,'family_test');
+    $printer=surfside_kids_live_printer($record,$slug);
+    if (is_wp_error($printer)) return $printer;
+    // Do not consume an active slot while the printer is offline or blocked.
+    if (!surfside_kids_live_recent_ready($record,$slug,$printer['profile'])) return surfside_kids_live_response();
+    $t=surfside_kids_table_names();
+    $rows=$wpdb->get_results($wpdb->prepare("SELECT i.id FROM {$t['print_intents']} i
+        INNER JOIN {$t['sessions']} s ON s.id=i.session_id
+        LEFT JOIN {$t['print_jobs']} j ON j.job_id=i.id
+        WHERE i.printer_slug=%s AND i.profile=%s AND i.state='auto_pending' AND j.job_id IS NULL
+        AND i.label_count BETWEEN 1 AND 3 AND i.created_at BETWEEN %s AND %s
+        AND s.state<>'closed' AND s.closes_at>=UTC_TIMESTAMP()
+        ORDER BY i.created_at ASC,i.id ASC LIMIT 10",$slug,$printer['profile'],gmdate('Y-m-d H:i:s',time()-600),gmdate('Y-m-d H:i:s')),ARRAY_A);
+    if ($wpdb->last_error || !is_array($rows)) return surfside_kids_claim_error(503,'Family queue unavailable.');
+    foreach ($rows as $candidate) {
+        $promoted=surfside_kids_promote_family_test($candidate['id'],$record,true,$slug);
+        // A failed validation leaves attendance and intent intact for staff review.
+        // A concurrent promotion or synthetic job is resolved by the existing claim path.
+        $active=surfside_kids_claim_read('printer_slug',$slug);
+        if ($wpdb->last_error) return surfside_kids_claim_error(503,'Queue lookup unavailable.');
+        if ($active) break;
+    }
     return surfside_kids_live_claim_receive($request,'family_test');
 }
 function surfside_kids_family_result_receive($request) {
@@ -170,15 +219,20 @@ function surfside_kids_family_print_requests_panel() {
     if (!surfside_kids_can_manage() || !surfside_kids_can_configure_module() || !is_ssl()) return;
     global $wpdb;
     $t=surfside_kids_table_names();
-    $rows=$wpdb->get_results("SELECT i.id,i.printer_slug,i.label_count,i.created_at FROM {$t['print_intents']} i
+    $rows=$wpdb->get_results("SELECT i.id,i.printer_slug,i.label_count,i.created_at,i.state FROM {$t['print_intents']} i
         INNER JOIN {$t['sessions']} s ON s.id=i.session_id
         LEFT JOIN {$t['print_jobs']} j ON j.job_id=i.id
-        WHERE i.state='held' AND j.job_id IS NULL AND i.label_count BETWEEN 1 AND 3
+        WHERE i.state IN ('held','auto_pending','needs_printer') AND j.job_id IS NULL
         AND s.state<>'closed' AND s.closes_at>=UTC_TIMESTAMP()
         ORDER BY i.created_at DESC LIMIT 20",ARRAY_A);
     if ($wpdb->last_error || !is_array($rows) || !$rows) return;
-    echo '<h3>Held family test requests</h3>';
+    echo '<h3>Pending family test requests</h3>';
     foreach ($rows as $row) {
+        if ($row['state']!=='held' || !surfside_kids_live_count_supported((int)$row['label_count'])) {
+            $status=$row['state']==='auto_pending' && surfside_kids_auto_intent_fresh($row)?'Waiting for printer':'Needs review';
+            echo '<p>'.esc_html(($row['printer_slug'] ?? 'Unassigned printer').' · '.(int)$row['label_count'].' labels · '.$status.' · '.surfside_kids_local_timestamp($row['created_at'])).'</p>';
+            continue;
+        }
         echo '<form method="post" action="'.esc_url(surfside_kids_dashboard_url()).'">';
         surfside_kids_print_queue_form_fields('queue_family_test',$row['id']);
         echo '<p>'.esc_html($row['printer_slug'].' · '.(int)$row['label_count'].' labels · '.surfside_kids_local_timestamp($row['created_at'])).'</p>';
