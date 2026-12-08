@@ -461,7 +461,22 @@ class KidsHeartbeatResponse {
     public function header($name,$value) { $this->headers[$name]=$value; }
 }
 class KidsPrintServiceTestDatabase extends KidsPrintQueueTestDatabase {
+    public $schedule_rows=array();
+    public $schedule_reads=0;
+    public $schedule_error=false;
+    public function get_var($query) {
+        if (!is_array($query) || $query[0]!=='session_poll_hint') throw new LogicException('Unexpected scalar query');
+        $this->schedule_reads++;
+        $this->last_error=$this->schedule_error?'fixture error':'';
+        if ($this->schedule_error) return null;
+        foreach ($this->schedule_rows as $row) {
+            if ($row['opens_at']<$row['closes_at'] && $row['closes_at']>$query[1][0] &&
+                ($row['state']==='open' || ($row['state']==='scheduled' && $row['opens_at']<=$query[1][1]))) return '1';
+        }
+        return null;
+    }
     public function prepare($sql,...$args) {
+        if (str_contains($sql,'SELECT 1 FROM') && str_contains($sql,'opens_at<closes_at')) return array('session_poll_hint',$args);
         if (str_contains($sql,'WHERE slug IN')) return array('scoped_printers',$args);
         return parent::prepare($sql,...$args);
     }
@@ -541,6 +556,31 @@ expect(array_column($result['printers'],'dispatch_supported'),array(false,false)
 expect(str_contains(json_encode($result),$token),false,'token absent from API response');
 expect(str_contains(json_encode($result),$credential['digest']),false,'digest absent from API response');
 expect(isset($result['jobs']),false,'no queue jobs exposed');
+expect(isset($result['family_poll_seconds']),false,'legacy heartbeat unchanged');
+expect($wpdb->schedule_reads,0,'legacy worker adds no schedule query');
+$hint_request=new KidsHeartbeatRequest('Bearer '.$token,'{"protocol_version":1,"session_poll_hint":true}');
+expect(surfside_kids_print_service_heartbeat($hint_request)['family_poll_seconds'],60,'empty schedule slows family discovery');
+$hint_now=time();
+foreach (array(
+    array('scheduled',-60,60,2),
+    array('scheduled',30,120,2),
+    array('scheduled',120,240,60),
+    array('open',120,240,2),
+    array('closed',-60,60,60),
+    array('open',-120,-60,60),
+    array('open',120,60,60),
+) as $case) {
+    $wpdb->schedule_rows=array(array('state'=>$case[0],'opens_at'=>gmdate('Y-m-d H:i:s',$hint_now+$case[1]),'closes_at'=>gmdate('Y-m-d H:i:s',$hint_now+$case[2])));
+    expect(surfside_kids_print_family_poll_seconds($hint_now),$case[3],'advisory interval for '.$case[0].' '.$case[1].' '.$case[2]);
+}
+$wpdb->schedule_error=true;
+expect(surfside_kids_print_family_poll_seconds($hint_now),2,'database failure retains fast polling');
+$wpdb->schedule_error=false;
+$wpdb->last_error='';
+$wpdb->schedule_rows=array();
+expect(surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$token,'{"protocol_version":1,"session_poll_hint":false}'))->data['status'],400,'only explicit opt-in accepted');
+expect(surfside_kids_print_service_heartbeat(new KidsHeartbeatRequest('Bearer '.$new_token,'{"protocol_version":1,"session_poll_hint":true}'))->data['status'],401,'schedule hint requires authentication');
+
 expect(is_int(surfside_kids_print_service_heartbeat_record($credential)),true,'heartbeat recorded');
 $writes=$option_writes;
 surfside_kids_print_service_heartbeat($request);
