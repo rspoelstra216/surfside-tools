@@ -2619,6 +2619,21 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
         return parent::query($query);
     }
     public function get_results($query,$mode) {
+        if (is_array($query) && str_contains($query[0],"i.state='auto_pending'")) {
+            $args=$query[1];
+            $jobs=array_column($this->rows['fixture_surfside_kids_print_jobs'] ?? array(),null,'job_id');
+            $sessions=array_column($this->rows['fixture_surfside_kids_sessions'] ?? array(),null,'id');
+            $found=array_filter($this->rows['fixture_surfside_kids_print_intents'] ?? array(),static function($i) use($args,$jobs,$sessions) {
+                $s=$sessions[$i['session_id']] ?? null;
+                return $i['state']==='auto_pending' && !isset($jobs[$i['id']]) &&
+                    $i['printer_slug']===$args[0] && $i['profile']===$args[1] &&
+                    $i['label_count']>=1 && $i['label_count']<=3 &&
+                    $i['created_at']>=$args[2] && $i['created_at']<=$args[3] &&
+                    $s && $s['state']!=='closed' && $s['closes_at']>=gmdate('Y-m-d H:i:s');
+            });
+            usort($found,static function($a,$b){ return array($a['created_at'],$a['id']) <=> array($b['created_at'],$b['id']); });
+            return array_map(static function($i){return array('id'=>$i['id']);},array_slice($found,0,10));
+        }
         if ($query==='SELECT id FROM fixture_surfside_kids_groups ORDER BY id LIMIT 101 FOR UPDATE') return array(array('id'=>1),array('id'=>3));
         if (is_array($query) && str_contains($query[0],'FROM fixture_surfside_kids_printers WHERE slug IN')) return array_values($this->printer_rows);
         return parent::get_results($query,$mode);
@@ -2745,12 +2760,12 @@ expect($intent['profile'],'ql820nwbc-dk1234','printer profile snapshot');
 expect(json_decode($intent['child_ids'],true),array($first),'only new label-required child');
 expect($intent['label_count'],2,'one child plus one guardian');
 expect($intent['guardian_tag'],1,'single guardian tag');
-expect($intent['state'],'held','intent not dispatchable');
+expect($intent['state'],'auto_pending','new intent automatically eligible but not yet dispatched');
 expect(isset($intent['security_code']),false,'no claim secret copied into outbox');
 $wpdb->rows['fixture_surfside_kids_sessions'][0]['name']='Development Test Service';
 $wpdb->rows['fixture_surfside_kids_sessions'][0]['starts_at']='2026-12-07 15:00:00';
 $payload=surfside_kids_resolve_test_label_payload($intent);
-expect(is_array($payload),true,'held intent resolves test payload');
+expect(is_array($payload),true,'automatic intent resolves test payload');
 expect($payload['test_only'],true,'test-only label payload');
 expect($payload['security_code'],$wpdb->rows['fixture_surfside_kids_session_claims'][0]['security_code'],'original family code retained');
 expect(count($payload['children']),1,'one child resolved');
@@ -2775,6 +2790,8 @@ expect($receipt['new_count'],1,'separate sibling recorded');
 expect($wpdb->rows['fixture_surfside_kids_attendance'][1]['guardian_tag_requested'],0,'youth tag suppressed');
 expect(count($wpdb->rows['fixture_surfside_kids_session_claims']),1,'one family claim shared');
 expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no dispatchable print job generated');
+// Treat the earlier request as a historical held record for the existing manual-release regression.
+$wpdb->rows['fixture_surfside_kids_print_intents'][0]['state']='held';
 $family_intent=$wpdb->rows['fixture_surfside_kids_print_intents'][0];
 $family_job_id=$family_intent['id'];
 $family_token=str_repeat('c',64); $family_generation=str_repeat('d',32);
@@ -2811,6 +2828,47 @@ $family_evidence=array('printer_uuid'=>'urn:uuid:11111111-1111-1111-1111-1111111
     'job_state_reasons'=>'job-completed-successfully','impressions_completed'=>2);
 $family_result=array_merge($family_claim,array('job_id'=>$family_job_id,'outcome'=>'completed','evidence'=>$family_evidence));
 expect(surfside_kids_family_result_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($family_result)))['job']['state'],'completed','exact personalized count completes');
+$auto_snapshot=$wpdb->rows;
+$auto_session_a=str_repeat('7',32); $auto_session_b=str_repeat('8',32);
+$auto_session_template=$wpdb->rows['fixture_surfside_kids_sessions'][0];
+$wpdb->rows['fixture_surfside_kids_sessions'][]=array_replace($auto_session_template,array('id'=>$auto_session_a));
+$wpdb->rows['fixture_surfside_kids_sessions'][]=array_replace($auto_session_template,array('id'=>$auto_session_b));
+foreach (array($auto_session_a,$auto_session_b) as $sid) {
+    $auto_receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('session_id'=>$sid)));
+    expect($auto_receipt['new_count'],1,'fresh attendance commits before worker polls');
+}
+$auto_intents=&$wpdb->rows['fixture_surfside_kids_print_intents'];
+$auto_intents[1]['created_at']=gmdate('Y-m-d H:i:s',time()-2);
+$auto_id_a=$auto_intents[1]['id']; $auto_id_b=$auto_intents[2]['id'];
+expect(count($wpdb->rows['fixture_surfside_kids_print_jobs']),1,'pending families do not compete for active slot during check-in');
+$auto_claim=array_replace($family_claim,array('claim_id'=>str_repeat('6',32)));
+$auto_request=new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_claim));
+$options[SURFSIDE_KIDS_PRINT_HEALTH]['printers']['kids-printer-1']['blockers']=array('cover_open');
+expect(surfside_kids_family_claim_receive($auto_request)['job'],null,'blocked printer leaves requests pending');
+$options[SURFSIDE_KIDS_PRINT_HEALTH]['printers']['kids-printer-1']['blockers']=array();
+// A historical held request and an expired automatic request cannot be auto-promoted.
+$auto_intents[1]['state']='held';
+$auto_intents[2]['created_at']=gmdate('Y-m-d H:i:s',time()-601);
+expect(surfside_kids_family_claim_receive($auto_request)['job'],null,'held and expired requests remain untouched');
+$auto_intents[1]['state']='auto_pending';
+$auto_intents[2]['created_at']=gmdate('Y-m-d H:i:s');
+expect(surfside_kids_live_claim_receive($auto_request)['job'],null,'synthetic worker cannot promote pending family');
+$auto_job=surfside_kids_family_claim_receive($auto_request)['job'];
+expect($auto_job['job_id'],$auto_id_a,'oldest fresh family promoted without admin action');
+expect(surfside_kids_family_claim_receive($auto_request)['job']['job_id'],$auto_id_a,'claim replay retains same job');
+expect(count($wpdb->rows['fixture_surfside_kids_print_jobs']),2,'second request waits while first claimed');
+$auto_body=array_merge($auto_claim,array('job_id'=>$auto_id_a));
+$auto_payload=surfside_kids_family_payload_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_body)));
+$auto_body['payload_sha256']=$auto_payload['payload_sha256'];
+expect(surfside_kids_family_start_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_body)))['send_granted'],true,'automatic job uses existing grant');
+$auto_evidence=array_replace($family_evidence,array('ipp_job_name'=>'surfside-'.$auto_claim['claim_id']));
+$auto_result=array_merge($auto_claim,array('job_id'=>$auto_id_a,'outcome'=>'completed','evidence'=>$auto_evidence));
+expect(surfside_kids_family_result_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_result)))['job']['state'],'completed','automatic job completes');
+$auto_claim['claim_id']=str_repeat('5',32);
+expect(surfside_kids_family_claim_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_claim)))['job']['job_id'],$auto_id_b,'next family promoted when printer slot released');
+unset($auto_intents);
+$wpdb->rows=$auto_snapshot;
+
 $options[SURFSIDE_KIDS_PRINT_CREDENTIAL]=$prior_credential;
 $options[SURFSIDE_KIDS_PRINT_HEARTBEAT]=$prior_heartbeat;
 $options[SURFSIDE_KIDS_PRINT_HEALTH]=$prior_health;
