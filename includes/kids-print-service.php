@@ -66,6 +66,23 @@ function surfside_kids_print_service_heartbeat_record($record) {
         isset($seen['received_at']) && is_int($seen['received_at']) ? $seen['received_at'] : null;
 }
 
+/** Advisory only: never authorize a print or expose session details. On database
+ * failure retain fast discovery. Wake ahead of scheduled openings so the next
+ * heartbeat need not coincide with the exact opening second.
+ */
+function surfside_kids_print_family_poll_seconds($now) {
+    global $wpdb;
+    $table=surfside_kids_table_names()['sessions'];
+    $stamp=gmdate('Y-m-d H:i:s',$now);
+    $soon=gmdate('Y-m-d H:i:s',$now+60);
+    $active=$wpdb->get_var($wpdb->prepare("SELECT 1 FROM $table
+        WHERE opens_at<closes_at AND closes_at>%s
+        AND (state='open' OR (state='scheduled' AND opens_at<=%s))
+        LIMIT 1",$stamp,$soon));
+    // Only a successful empty result permits slow discovery.
+    return !$wpdb->last_error && $active===null ? 60 : 2;
+}
+
 function surfside_kids_print_service_heartbeat($request) {
     // Recheck inside the callback as well as the REST permission callback.
     $record = surfside_kids_print_service_authenticate($request);
@@ -74,7 +91,8 @@ function surfside_kids_print_service_heartbeat($request) {
         return new WP_Error('print_invalid_request', 'Expected a small JSON request.', array('status'=>400));
     }
     $body = $request->get_json_params();
-    if (!is_array($body) || $body !== array('protocol_version'=>1)) {
+    $schedule=is_array($body) && count($body)===2 && ($body['protocol_version'] ?? null)===1 && ($body['session_poll_hint'] ?? null)===true;
+    if (!$schedule && $body !== array('protocol_version'=>1)) {
         return new WP_Error('print_invalid_request', 'Expected protocol_version 1.', array('status'=>400));
     }
     $printers = surfside_kids_print_service_printers($record);
@@ -89,14 +107,16 @@ function surfside_kids_print_service_heartbeat($request) {
             return new WP_Error('print_unavailable', 'Heartbeat could not be recorded.', array('status'=>503));
         }
     }
-    return rest_ensure_response(array(
+    $reply=array(
         'protocol_version'=>1,
         'server_time'=>gmdate('Y-m-d\TH:i:s\Z',$now),
         'credential_generation'=>$record['generation'],
         'heartbeat_interval_seconds'=>30,
         'dispatch_enabled'=>false,
         'printers'=>$printers,
-    ));
+    );
+    if ($schedule) $reply['family_poll_seconds']=surfside_kids_print_family_poll_seconds($now);
+    return rest_ensure_response($reply);
 }
 
 function surfside_kids_register_print_service_routes() {
