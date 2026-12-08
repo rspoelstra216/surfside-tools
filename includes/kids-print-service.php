@@ -109,7 +109,7 @@ function surfside_kids_register_print_service_routes() {
 add_action('rest_api_init','surfside_kids_register_print_service_routes');
 
 function surfside_kids_print_service_no_cache($response,$server,$request) {
-    if (in_array($request->get_route(), array(SURFSIDE_KIDS_PRINT_ROUTE, SURFSIDE_KIDS_PRINT_HEALTH_ROUTE, SURFSIDE_KIDS_PRINT_CLAIM_ROUTE, SURFSIDE_KIDS_PRINT_RESULT_ROUTE, SURFSIDE_KIDS_LIVE_CLAIM_ROUTE, SURFSIDE_KIDS_LIVE_START_ROUTE, SURFSIDE_KIDS_LIVE_RESULT_ROUTE), true)) {
+    if (in_array($request->get_route(), array(SURFSIDE_KIDS_PRINT_ROUTE, SURFSIDE_KIDS_PRINT_HEALTH_ROUTE, SURFSIDE_KIDS_PRINT_CLAIM_ROUTE, SURFSIDE_KIDS_PRINT_RESULT_ROUTE, SURFSIDE_KIDS_LIVE_CLAIM_ROUTE, SURFSIDE_KIDS_LIVE_START_ROUTE, SURFSIDE_KIDS_LIVE_RESULT_ROUTE), true) || in_array($request->get_route(),SURFSIDE_KIDS_FAMILY_PRINT_ROUTES,true)) {
         $response->header('Cache-Control','private, no-store, max-age=0');
         $response->header('Pragma','no-cache');
     }
