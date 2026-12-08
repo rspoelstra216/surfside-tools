@@ -40,7 +40,7 @@ function surfside_kids_label_allergy($status,$allergies) {
  * QR is intentionally inert until a separate scoped pickup-token contract exists.
  */
 function surfside_kids_resolve_test_label_payload($intent) {
-    if (!surfside_kids_operational() || !is_ssl() || !is_array($intent) || ($intent['state'] ?? '')!=='held' ||
+    if (!surfside_kids_operational() || !is_ssl() || !is_array($intent) || !in_array($intent['state'] ?? '',array('held','auto_pending'),true) ||
         !surfside_kids_family_id_valid($intent['id'] ?? null) ||
         !surfside_kids_family_id_valid($intent['family_id'] ?? null) ||
         !surfside_kids_family_id_valid($intent['session_id'] ?? null) ||
