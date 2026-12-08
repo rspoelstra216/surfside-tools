@@ -56,6 +56,7 @@
         const canvas = get('station-qr'), placeholder = get('qr-placeholder'), status = get('station-status');
         const name = get('station-name'), location = get('station-location'), countdown = get('station-countdown');
         const fullscreenButton = get('station-fullscreen');
+        let failures = 0;
         let active = true, stationId = null, pairing = false, controller = null, generation = 0, timer = null, clock = null, deadline = 0;
         const endpoint = new URL(root.dataset.endpoint, win.location.href);
         const pairEndpoint = new URL(root.dataset.pairEndpoint, win.location.href);
@@ -84,6 +85,7 @@
         function disconnect(message) {
             cancel('Not connected.');
             active = false;
+            failures = 0;
             stationId = null;
             pairing = false;
             form.querySelector('button').disabled = false;
@@ -115,8 +117,17 @@
                 });
                 if (current !== generation || !active || doc.hidden) return;
                 if (response.status === 401 || response.status === 403) {
-                    disconnect('This browser is not paired. Enter the station ID and secret from Kids Settings.');
-                    return;
+                    // A proxy/WAF can return the same HTTP status. Only an
+                    // explicit station API 401 proves pairing was rejected.
+                    let error = null;
+                    try { error = await response.json(); } catch (_) {}
+                    if (current !== generation || !active || doc.hidden) return;
+                    if (response.status === 401 && error && error.code === 'kids_station_unavailable' &&
+                        error.data && error.data.status === 401) {
+                        disconnect('This browser is not paired. Enter the station ID and secret from Kids Settings.');
+                        return;
+                    }
+                    throw new Error('Station authorization could not be verified');
                 }
                 if (!response.ok) throw new Error('Station unavailable');
                 const data = await response.json();
@@ -139,6 +150,7 @@
                     schedule(1500);
                     return;
                 }
+                failures = 0;
                 stationId = data.station_id;
                 setup.hidden = true;
                 display.hidden = false;
@@ -166,7 +178,8 @@
                 if (current !== generation || !active) return;
                 clearCode('Connection interrupted. Waiting to reconnect…');
                 status.textContent = 'Unable to reach the station service.';
-                schedule(3000);
+                failures++;
+                schedule(Math.min(30000, 3000 * 2 ** Math.min(failures - 1, 4)));
             } finally {
                 win.clearTimeout(timeout);
                 if (controller === request) controller = null;
@@ -232,7 +245,7 @@
         });
         doc.addEventListener('visibilitychange', () => {
             if (doc.hidden) { cancel('Display paused.'); pairing = false; form.querySelector('button').disabled = false; }
-            else { active = true; cancel('Reconnecting…'); void refresh(); }
+            else { active = true; failures = 0; cancel('Reconnecting…'); void refresh(); }
         });
         win.addEventListener('offline', () => {
             cancel('Offline. Waiting for connection…');
@@ -241,7 +254,7 @@
             status.textContent = 'Station offline.';
         });
         win.addEventListener('online', () => {
-            active = true; cancel('Reconnecting…'); void refresh();
+            active = true; failures = 0; cancel('Reconnecting…'); void refresh();
         });
         win.addEventListener('pagehide', () => { cancel('Display paused.'); pairing = false; secretInput.value = ''; });
         // Revalidate the HttpOnly cookie rather than restoring any old QR.

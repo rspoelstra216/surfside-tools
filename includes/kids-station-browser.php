@@ -42,13 +42,16 @@ function surfside_kids_browser_context($cookie) {
     if (!is_ssl() || !surfside_kids_operational()) return surfside_kids_station_error(503);
     if (!is_string($cookie) || !preg_match('/\A([1-9][0-9]{0,17})\.([0-9a-f]{64})\z/',$cookie,$parts))
         return surfside_kids_station_error();
+    global $wpdb;
     $id=(int)$parts[1];
     $current=surfside_kids_station_credential($id);
+    if ($wpdb->last_error) return surfside_kids_station_error(503);
     $record=get_option(surfside_kids_browser_credential_key($id),false);
     if (!$current || !is_array($record) || ($record['generation'] ?? '')!==$current['generation'] ||
         !is_string($record['digest'] ?? null) || !hash_equals($record['digest'],hash('sha256',$parts[2])))
         return surfside_kids_station_error();
     $station=surfside_kids_station_record($id);
+    if ($wpdb->last_error) return surfside_kids_station_error(503);
     if (!$station || (int)$station['enabled']!==1 || !isset(surfside_kids_station_modes()[$station['mode']]))
         return surfside_kids_station_error();
     return array('station'=>$station,'credential'=>$current);

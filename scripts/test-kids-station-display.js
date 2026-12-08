@@ -72,7 +72,7 @@ async function main() {
     assert.equal(f.pending.length, 1, 'automatically checks existing pairing');
     assert.equal(f.pending[0].options.headers.Authorization, undefined, 'original secret not used for resume');
     assert.equal(f.pending[0].options.credentials, 'same-origin');
-    f.pending[0].resolve({ ok: false, status: 401 });
+    f.pending[0].resolve({ ok: false, status: 401, json: async () => ({ code: 'kids_station_unavailable', data: { status: 401 } }) });
     await settle();
     assert.equal(f.get('station-setup').hidden, false);
     f.get('station-id').value = '1';
@@ -110,7 +110,7 @@ async function main() {
     f.doc.hidden = false;
     f.doc.emit('visibilitychange');
     assert.equal(f.pending.length, 5);
-    f.pending[4].resolve({ ok: false, status: 401 });
+    f.pending[4].resolve({ ok: false, status: 401, json: async () => ({ code: 'kids_station_unavailable', data: { status: 401 } }) });
     await settle();
     assert.equal(f.get('station-setup').hidden, false);
     assert.equal(f.canvas.hidden, true);
@@ -126,6 +126,34 @@ async function main() {
     assert.equal(restarted.canvas.hidden, true);
     restarted.win.emit('pageshow', { persisted: true });
     assert.equal(restarted.pending.length, 2, 'BFCache restore revalidates');
+    const recovery = fixture();
+    mount(recovery.root, recovery.doc, recovery.win, encoder);
+    recovery.pending[0].resolve({ ok: true, status: 200, json: async () => response });
+    await settle();
+    assert.equal(recovery.canvas.hidden, false);
+    recovery.win.emit('online');
+    for (const [index, failure] of [
+        { ok: false, status: 403, json: async () => { throw new Error('gateway HTML'); } },
+        { ok: false, status: 401, json: async () => ({ code: 'rest_forbidden', data: { status: 401 } }) },
+        { ok: false, status: 503 },
+    ].entries()) {
+        recovery.pending[index+1].resolve(failure);
+        await settle();
+        assert.equal(recovery.canvas.hidden, true);
+        assert.equal(recovery.get('station-setup').hidden, true, 'transient failure must not prompt pairing');
+        const retry = [...recovery.timers.entries()].find(([,t]) => !t.interval);
+        assert.equal(retry[1].ms, 3000 * 2 ** index);
+        recovery.timers.delete(retry[0]);
+        retry[1].fn();
+    }
+    recovery.pending[4].resolve({ ok: true, status: 200, json: async () => response });
+    await settle();
+    assert.equal(recovery.canvas.hidden, false, 'saved cookie recovers without secret');
+    recovery.win.emit('online');
+    recovery.pending[5].resolve({ ok: false, status: 401, json: async () => ({ code: 'kids_station_unavailable', data: { status: 401 } }) });
+    await settle();
+    assert.equal(recovery.get('station-setup').hidden, false, 'explicit revocation still requires pairing');
+    assert.equal(recovery.canvas.hidden, true);
     const universal = fixture();
     universal.win.location = { href: 'https://surfsidefellowship.org/?surfside_kids_station_display=1', origin: 'https://surfsidefellowship.org', protocol: 'https:' };
     universal.root.dataset.endpoint = 'https://surfsidefellowship.org/wp-json/surfside/v1/kids-station/browser-qr';
