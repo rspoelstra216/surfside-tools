@@ -126,6 +126,21 @@ async function main() {
     assert.equal(restarted.canvas.hidden, true);
     restarted.win.emit('pageshow', { persisted: true });
     assert.equal(restarted.pending.length, 2, 'BFCache restore revalidates');
+    const universal = fixture();
+    universal.win.location = { href: 'https://surfsidefellowship.org/?surfside_kids_station_display=1', origin: 'https://surfsidefellowship.org', protocol: 'https:' };
+    universal.root.dataset.endpoint = 'https://surfsidefellowship.org/wp-json/surfside/v1/kids-station/browser-qr';
+    universal.root.dataset.pairEndpoint = 'https://surfsidefellowship.org/wp-json/surfside/v1/kids-station/browser-pair';
+    universal.root.dataset.universalQr = '1';
+    let encoded;
+    mount(universal.root, universal.doc, universal.win, (...args) => {
+        const qr = encoder(...args), add = qr.addData.bind(qr);
+        qr.addData = (value, mode) => { encoded = value; add(value, mode); };
+        return qr;
+    });
+    universal.pending[0].resolve({ ok: true, status: 200, json: async () => response });
+    await settle();
+    assert.equal(encoded, 'https://surfsidefellowship.org/?surfside_kids_checkin=' + token);
+    assert.equal(universal.canvas.hidden, false);
     const unsafe = fixture();
     unsafe.root.dataset.endpoint = 'https://third-party.test/qr';
     mount(unsafe.root, unsafe.doc, unsafe.win, encoder);

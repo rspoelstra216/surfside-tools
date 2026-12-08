@@ -128,7 +128,8 @@
                     schedule(1500);
                     return;
                 }
-                drawQR(canvas, result.token, encoder);
+                const universal = root.dataset.universalQr === '1' && win.location.origin === 'https://surfsidefellowship.org';
+                drawQR(canvas, universal ? 'https://surfsidefellowship.org/?surfside_kids_checkin=' + result.token : result.token, encoder);
                 // Subtract rendering time too.
                 // validateReply already subtracts the request time, including JSON parsing.
                 // Recompute using the server rotation boundary to include QR generation time.

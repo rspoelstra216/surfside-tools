@@ -28,7 +28,7 @@ function surfside_kids_station_display_document() {
     status_header(200);
     $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
     $qr=plugins_url('assets/js/vendor/qrcode-generator.js',dirname(__DIR__).'/surfside-tools.php');
-    $script=add_query_arg('v','2',plugins_url('assets/js/kids-station-display.js',dirname(__DIR__).'/surfside-tools.php'));
+    $script=add_query_arg('v','3',plugins_url('assets/js/kids-station-display.js',dirname(__DIR__).'/surfside-tools.php'));
     ?>
 <!doctype html>
 <html lang="en">
@@ -42,7 +42,7 @@ function surfside_kids_station_display_document() {
     <script defer src="<?php echo esc_url($script); ?>"></script>
 </head>
 <body>
-<main id="kids-station" data-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-qr')); ?>" data-pair-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-pair')); ?>">
+<main id="kids-station" data-universal-qr="<?php echo surfside_kids_web_qr_enabled()?'1':'0'; ?>" data-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-qr')); ?>" data-pair-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-pair')); ?>">
     <header><p class="eyebrow">SURFSIDE KIDS</p><h1 id="station-name">Check-in station</h1><p id="station-location"></p></header>
     <section id="station-setup" hidden aria-labelledby="setup-title">
         <h2 id="setup-title">Pair this kiosk</h2>
@@ -55,10 +55,10 @@ function surfside_kids_station_display_document() {
     </section>
     <section id="station-display" hidden aria-labelledby="display-title">
         <h2 id="display-title">Scan to check in</h2>
-        <p class="subtitle">Open Children's Check-In in the Surfside app.</p>
+        <p class="subtitle">Scan with the Surfside app or your phone camera.</p>
         <div class="qr-frame"><canvas id="station-qr" hidden role="img" aria-label="Rotating station QR code"></canvas><p id="qr-placeholder">Connecting securely…</p></div>
         <p id="station-countdown"></p>
-        <p class="preview">Development preview — scanning does not record attendance or print labels.</p>
+        <p class="preview">Development preview — app check-in is available for eligible test families. Web check-in is not yet enabled.</p>
         <div class="actions"><button id="station-fullscreen" type="button">Full screen</button></div>
     </section>
     <p id="station-status" role="status" aria-live="polite">Connecting to saved station…</p>
