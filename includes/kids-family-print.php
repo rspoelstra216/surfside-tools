@@ -55,6 +55,10 @@ function surfside_kids_with_family_print_context($id,$record,$callback) {
         if (is_wp_error($result)) return $result;
         if ($wpdb->query('COMMIT')===false) return $error();
         $transaction=false;
+        // wpdb may reconnect and replay COMMIT. Only the original connection
+        // may confirm a grant; a lost connection is ambiguous, never send.
+        $confirmed=$wpdb->get_var('SELECT @surfside_kids_registration');
+        if ($wpdb->last_error || $confirmed!==$marker) return $error();
         return $result;
     } finally {
         if ($transaction) $wpdb->query('ROLLBACK');
