@@ -10,8 +10,9 @@ function surfside_kids_live_profile_supported($profile) {
     return in_array($profile,array('ql1110-dk1247','ql820nwbc-dk1234'),true);
 }
 
-function surfside_kids_live_count_supported($count) {
-    return is_int($count) && $count >= 1 && $count <= 3;
+function surfside_kids_live_count_supported($count,$kind='live_test') {
+    return is_int($count) && in_array($kind,array('live_test','family_test'),true) &&
+        $count >= 1 && $count <= ($kind==='family_test'?9:3);
 }
 
 function surfside_kids_live_test_status($row) {
@@ -40,7 +41,7 @@ function surfside_kids_cancel_live_test($id) {
 
 function surfside_kids_live_owned($row,$body,$record,$kind='live_test') {
     return is_array($row) && $row['kind'] === $kind && (int)$row['dispatch_eligible'] === 1 &&
-        surfside_kids_live_count_supported((int)$row['label_count']) && surfside_kids_live_profile_supported($row['profile']) &&
+        surfside_kids_live_count_supported((int)$row['label_count'],$kind) && surfside_kids_live_profile_supported($row['profile']) &&
         $row['printer_slug'] === $body['printer_id'] && ($row['claim_id'] ?? null) === $body['claim_id'] &&
         ($row['claim_generation'] ?? null) === $record['generation'];
 }
@@ -83,7 +84,7 @@ function surfside_kids_live_claim_receive($request,$kind='live_test') {
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Queue lookup unavailable.');
     if (!$row || $row['kind'] !== $kind || (int)$row['dispatch_eligible'] !== 1) return surfside_kids_live_response();
     if ($row['state'] !== 'queued' || ($row['claim_id'] ?? null) !== null ||
-        $row['profile'] !== $printer['profile'] || !surfside_kids_live_count_supported((int)$row['label_count'])) {
+        $row['profile'] !== $printer['profile'] || !surfside_kids_live_count_supported((int)$row['label_count'],$kind)) {
         return surfside_kids_live_owned($row,$body,$record,$kind) ?
             surfside_kids_live_response($row) : surfside_kids_claim_error(409,'Pending physical claim or configuration conflict.');
     }
@@ -151,8 +152,8 @@ function surfside_kids_live_uuid($value) {
 }
 
 /** Structured authenticated agent evidence, not an independent printer query by WordPress. */
-function surfside_kids_live_evidence($evidence,$claim_id,$outcome,$label_count=1) {
-    if (!surfside_kids_live_count_supported($label_count)) return null;
+function surfside_kids_live_evidence($evidence,$claim_id,$outcome,$label_count=1,$kind='live_test') {
+    if (!surfside_kids_live_count_supported($label_count,$kind)) return null;
     if ($outcome === 'uncertain') return $evidence === null ? array() : null;
     $keys = array('printer_uuid','ipp_job_id','ipp_job_uuid','ipp_job_name','job_state','job_state_reasons','impressions_completed');
     if (!is_array($evidence) || count($evidence) !== count($keys) || array_diff($keys,array_keys($evidence)) ||
@@ -184,7 +185,7 @@ function surfside_kids_live_result_receive($request,$kind='live_test') {
     $row = surfside_kids_claim_read('job_id',$body['job_id']);
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Result lookup unavailable.');
     if (!surfside_kids_live_owned($row,$body,$record,$kind)) return surfside_kids_claim_error(409,'Claim identity conflict.');
-    $evidence = surfside_kids_live_evidence($body['evidence'],$body['claim_id'],$body['outcome'],(int)$row['label_count']);
+    $evidence = surfside_kids_live_evidence($body['evidence'],$body['claim_id'],$body['outcome'],(int)$row['label_count'],$kind);
     if ($evidence === null) return surfside_kids_claim_error(400,'Invalid IPP evidence.');
     $target = $body['outcome'];
     $previous = isset($row['live_evidence']) ? json_decode($row['live_evidence'],true) : null;
