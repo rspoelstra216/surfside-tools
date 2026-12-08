@@ -116,12 +116,13 @@ function surfside_kids_handle_print_queue_action($action) {
         wp_die('Invalid print request.', '', array('response'=>400));
     }
     $id = wp_unslash($id);
-    if (!in_array($action, array('queue_test_print','queue_protocol_test','queue_live_test','cancel_live_test','cancel_test_print'), true) ||
+    if (!in_array($action, array('queue_test_print','queue_protocol_test','queue_live_test','queue_family_test','cancel_live_test','cancel_test_print'), true) ||
         !wp_verify_nonce(wp_unslash($nonce), 'surfside_kids_' . $action . '_' . $id)) {
         wp_die('Invalid or expired print request. Reload the page.', '', array('response'=>403));
     }
     if ($action === 'cancel_test_print') return surfside_kids_cancel_test_print($id);
     if ($action === 'cancel_live_test') return surfside_kids_cancel_live_test($id);
+    if ($action === 'queue_family_test') return ($_POST['confirm_live_test'] ?? '') === '1' ? surfside_kids_queue_family_test($id) : 'print_invalid';
     if ($action === 'queue_live_test' && (!surfside_kids_can_configure_module() || !is_ssl() || ($_POST['confirm_live_test'] ?? '') !== '1')) return 'print_invalid';
     $raw = $_POST['print_printer_id'] ?? null;
     $printer_id = surfside_kids_equipment_id(is_string($raw) ? wp_unslash($raw) : null);
@@ -143,7 +144,7 @@ function surfside_kids_print_job_display($job) {
     $labels = array('queued'=>'Queued','claimed'=>'Claimed','sending'=>'Sending',
         'submitted'=>'Submitted','completed'=>'Completed','simulated'=>'Simulated',
         'uncertain'=>'Uncertain','cancelled'=>'Cancelled');
-    $kind = array('live_test'=>'Test print','protocol_test'=>'Simulated test','synthetic_test'=>'Development test');
+    $kind = array('live_test'=>'Test print','family_test'=>'Family test print','protocol_test'=>'Simulated test','synthetic_test'=>'Development test');
     return array('status'=>$labels[$job['state']] ?? 'Unknown',
         'kind'=>$kind[$job['kind']] ?? 'Print job');
 }
@@ -164,7 +165,7 @@ function surfside_kids_print_job_row($job,$names,$url) {
         <?php if ($job['state'] === 'uncertain') : ?>
             <p role="alert">Inspect the printer and reconcile this job before creating another.</p>
         <?php endif; ?>
-        <?php if ($job['kind'] === 'live_test' && surfside_kids_can_configure_module() && is_ssl() && in_array($job['state'],array('queued','claimed'),true)) : ?>
+        <?php if (in_array($job['kind'],array('live_test','family_test'),true) && surfside_kids_can_configure_module() && is_ssl() && in_array($job['state'],array('queued','claimed'),true)) : ?>
             <form method="post" action="<?php echo esc_url($url); ?>">
                 <?php surfside_kids_print_queue_form_fields('cancel_live_test',$id); ?>
                 <button type="submit" class="surfside-staff-button-secondary">Cancel</button>
@@ -182,7 +183,7 @@ function surfside_kids_print_job_row($job,$names,$url) {
             <p>Profile: <?php echo esc_html($job['profile']); ?></p>
             <p>Updated: <?php echo esc_html(surfside_kids_local_timestamp($job['updated_at'])); ?></p>
             <p>Reason: <?php echo esc_html($job['reason']); ?></p>
-            <?php if ($job['state'] === 'completed' && $job['kind'] === 'live_test') : ?><p>Output verified by IPP: <?php echo esc_html((string)(int)($job['label_count'] ?? 1)); ?> label(s).</p><?php endif; ?>
+            <?php if ($job['state'] === 'completed' && in_array($job['kind'],array('live_test','family_test'),true)) : ?><p>Output verified by IPP: <?php echo esc_html((string)(int)($job['label_count'] ?? 1)); ?> label(s).</p><?php endif; ?>
         </details>
     </div>
     <?php
@@ -276,6 +277,7 @@ function surfside_kids_print_queue_panel($notice = '') {
             <?php elseif (surfside_kids_can_configure_module() && is_ssl()) : ?>
                 <?php if ($choices) : ?>
                     <?php surfside_kids_test_print_form($choices); ?>
+                    <?php surfside_kids_family_print_requests_panel(); ?>
                 <?php else : ?>
                     <p class="surfside-staff-muted">No test printer available. <a href="<?php echo esc_url(surfside_kids_dashboard_url('settings')); ?>">Review settings</a>.</p>
                 <?php endif; ?>
