@@ -2226,7 +2226,8 @@ class KidsAttendanceFixture extends KidsParentFixture {
             foreach ($this->rows[$table] ?? array() as $row) {
                 if ($kind==='sessions' || $kind==='children') {
                     if ($row['id']!==$args[0]) continue;
-                    if ($kind==='sessions' && ($this->marker!==$args[1] || $this->snapshot===null)) return null;
+                    if ($kind==='sessions' && str_contains($sql,'FOR UPDATE') &&
+                        ($this->marker!==($args[1] ?? null) || $this->snapshot===null)) return null;
                 } else {
                     if ($row['session_id']!==$args[0]) continue;
                     $key=$kind==='attendance'?'child_id':(str_contains($sql,'security_code=')?'security_code':'family_id');
