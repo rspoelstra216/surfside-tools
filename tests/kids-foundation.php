@@ -2226,7 +2226,8 @@ class KidsAttendanceFixture extends KidsParentFixture {
             foreach ($this->rows[$table] ?? array() as $row) {
                 if ($kind==='sessions' || $kind==='children') {
                     if ($row['id']!==$args[0]) continue;
-                    if ($kind==='sessions' && ($this->marker!==$args[1] || $this->snapshot===null)) return null;
+                    if ($kind==='sessions' && str_contains($sql,'FOR UPDATE') &&
+                        ($this->marker!==($args[1] ?? null) || $this->snapshot===null)) return null;
                 } else {
                     if ($row['session_id']!==$args[0]) continue;
                     $key=$kind==='attendance'?'child_id':(str_contains($sql,'security_code=')?'security_code':'family_id');
@@ -2620,7 +2621,27 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
             if ($this->snapshot===null || $this->marker!==$query[1][1]) return null;
             return $this->printer_rows[$query[1][0]] ?? null;
         }
+        if (str_contains($query[0],'FROM fixture_surfside_kids_groups WHERE id=')) {
+            return $query[1][0]===1?array('name'=>'Nursery'):null;
+        }
+        if (str_contains($query[0],'FROM fixture_surfside_kids_child_care WHERE child_id=')) {
+            foreach ($this->rows['fixture_surfside_kids_child_care'] ?? array() as $care)
+                if ($care['child_id']===$query[1][0]) return $care;
+            return null;
+        }
         return parent::get_row($query,$mode);
+    }
+    public function get_var($query) {
+        if (str_starts_with($query[0],'SELECT COUNT(*) FROM fixture_surfside_kids_attendance')) {
+            $count=0;
+            foreach ($this->rows['fixture_surfside_kids_attendance'] ?? array() as $row)
+                if ($row['session_id']===$query[1][0] && $row['family_id']===$query[1][1] &&
+                    (int)$row['station_id']===$query[1][2] && (int)$row['guardian_tag_requested']===1 &&
+                    (int)$row['requires_guardian_pickup']===1 && (int)$row['is_test']===1 &&
+                    $row['state']==='checked_in') $count++;
+            return (string)$count;
+        }
+        return parent::get_var($query);
     }
 }
 $wpdb=new KidsCompletionFixture();
@@ -2686,6 +2707,25 @@ expect($intent['label_count'],2,'one child plus one guardian');
 expect($intent['guardian_tag'],1,'single guardian tag');
 expect($intent['state'],'held','intent not dispatchable');
 expect(isset($intent['security_code']),false,'no claim secret copied into outbox');
+$wpdb->rows['fixture_surfside_kids_sessions'][0]['name']='Development Test Service';
+$wpdb->rows['fixture_surfside_kids_sessions'][0]['starts_at']='2026-12-07 15:00:00';
+$payload=surfside_kids_resolve_test_label_payload($intent);
+expect(is_array($payload),true,'held intent resolves test payload');
+expect($payload['test_only'],true,'test-only label payload');
+expect($payload['security_code'],$wpdb->rows['fixture_surfside_kids_session_claims'][0]['security_code'],'original family code retained');
+expect(count($payload['children']),1,'one child resolved');
+expect($payload['children'][0]['group'],'Nursery','attendance group used');
+expect($payload['guardian_qr'],'SURFSIDE-TEST-NOT-VALID','inert QR until pickup contract');
+expect(array_keys($payload['children'][0]),array('name','group','allergy','birthday','pickup_alert'),'minimal child label data');
+expect(surfside_kids_resolve_test_label_payload(array_replace($intent,array('label_count'=>3))),null,'mismatched count rejected');
+expect(surfside_kids_resolve_test_label_payload(array_replace($intent,array('child_ids'=>json_encode(array($other))))),null,'cross-family payload denied');
+expect(surfside_kids_resolve_test_label_payload(array_replace($intent,array('state'=>'needs_printer'))),null,'unroutable intent rejected');
+expect(surfside_kids_label_birthday('2022-01-03',new DateTimeImmutable('2026-12-29')),true,'birthday window spans year boundary');
+expect(surfside_kids_label_birthday('2022-01-06',new DateTimeImmutable('2026-12-29')),false,'outside birthday window');
+expect(surfside_kids_label_allergy(null,''),array('status'=>'unknown','text'=>''),'unknown allergy distinct from none');
+expect(surfside_kids_label_allergy('reported','Peanuts'),array('status'=>'reported','text'=>'Peanuts'),'preserve allergy warning');
+expect(surfside_kids_label_allergy('reported',''),null,'empty reported allergy rejected');
+
 $before=$wpdb->rows;
 $receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('print_guardian_tag'=>false)));
 expect($receipt['new_count'],0,'repeat scan idempotent');
