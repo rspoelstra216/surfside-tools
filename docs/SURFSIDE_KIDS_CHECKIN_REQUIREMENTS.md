@@ -256,3 +256,7 @@ These are not blockers to adopting this requirements baseline, but must be settl
 | Offline/manual procedure, staff identity verification and release escalation | Agree and test before replacing KidCheck |
 
 **Next recommended action:** validate the Mac/Brother printing path with one printer and synthetic labels. Do not start the full check-in implementation or retire KidCheck until the relevant design, permissions, and operational safeguards are established.
+
+### Universal QR entry rollout — December 8, 2026
+
+App PR #191 adds compatibility for the canonical HTTPS station URL. The Tools display switches to that URL on the canonical production origin only; other installations retain raw tokens. A valid scan exchanges the rotating token for a 15-minute HttpOnly, Secure station-only browser cookie, bound to the current station credential generation. The landing page removes the scan token from the visible URL and performs no family lookup, registration, attendance or printing. Routine check-in is planned without SMS/MFA; the authorization boundary for existing-family lookup remains to be designed before exposing any child information. Guest registration, browser completion, interactive kiosk and volunteer dashboard follow separately. No second QR scan within the valid browser session. CI and device verification pending.
