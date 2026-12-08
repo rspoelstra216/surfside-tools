@@ -19,7 +19,7 @@ function surfside_kids_with_family_print_context($id,$record,$callback) {
         if (!surfside_kids_print_job_id_valid($id)) return $error();
         $intent=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['print_intents']} WHERE id=%s",$id),ARRAY_A);
         if ($wpdb->last_error || !$intent || !in_array($intent['state'],array('held','auto_pending'),true) ||
-            !surfside_kids_live_count_supported((int)$intent['label_count']) ||
+            !surfside_kids_live_count_supported((int)$intent['label_count'],'family_test') ||
             !in_array($intent['printer_slug'],$record['printers'],true)) return $error();
         $marker=bin2hex(random_bytes(16));
         if ($wpdb->query($wpdb->prepare('SET @surfside_kids_registration = %s',$marker))===false ||
@@ -133,7 +133,7 @@ function surfside_kids_family_claim_receive($request) {
         INNER JOIN {$t['sessions']} s ON s.id=i.session_id
         LEFT JOIN {$t['print_jobs']} j ON j.job_id=i.id
         WHERE i.printer_slug=%s AND i.profile=%s AND i.state='auto_pending' AND j.job_id IS NULL
-        AND i.label_count BETWEEN 1 AND 3 AND i.created_at BETWEEN %s AND %s
+        AND i.label_count BETWEEN 1 AND 9 AND i.created_at BETWEEN %s AND %s
         AND s.state<>'closed' AND s.closes_at>=UTC_TIMESTAMP()
         ORDER BY i.created_at ASC,i.id ASC LIMIT 10",$slug,$printer['profile'],gmdate('Y-m-d H:i:s',time()-600),gmdate('Y-m-d H:i:s')),ARRAY_A);
     if ($wpdb->last_error || !is_array($rows)) return surfside_kids_claim_error(503,'Family queue unavailable.');
@@ -228,7 +228,7 @@ function surfside_kids_family_print_requests_panel() {
     if ($wpdb->last_error || !is_array($rows) || !$rows) return;
     echo '<h3>Pending family test requests</h3>';
     foreach ($rows as $row) {
-        if ($row['state']!=='held' || !surfside_kids_live_count_supported((int)$row['label_count'])) {
+        if ($row['state']!=='held' || !surfside_kids_live_count_supported((int)$row['label_count'],'family_test')) {
             $status=$row['state']==='auto_pending' && surfside_kids_auto_intent_fresh($row)?'Waiting for printer':'Needs review';
             echo '<p>'.esc_html(($row['printer_slug'] ?? 'Unassigned printer').' · '.(int)$row['label_count'].' labels · '.$status.' · '.surfside_kids_local_timestamp($row['created_at'])).'</p>';
             continue;

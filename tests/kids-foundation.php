@@ -2627,7 +2627,7 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
                 $s=$sessions[$i['session_id']] ?? null;
                 return $i['state']==='auto_pending' && !isset($jobs[$i['id']]) &&
                     $i['printer_slug']===$args[0] && $i['profile']===$args[1] &&
-                    $i['label_count']>=1 && $i['label_count']<=3 &&
+                    $i['label_count']>=1 && $i['label_count']<=9 &&
                     $i['created_at']>=$args[2] && $i['created_at']<=$args[3] &&
                     $s && $s['state']!=='closed' && $s['closes_at']>=gmdate('Y-m-d H:i:s');
             });
@@ -2701,7 +2701,7 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
 }
 $wpdb=new KidsCompletionFixture();
 $raw=$parent_raw;
-$raw['children'][]=array_replace($raw['children'][0],array('first_name'=>'Sibling'));
+for ($n=2;$n<=8;$n++) $raw['children'][]=array_replace($raw['children'][0],array('first_name'=>'Sibling '.$n));
 $a=surfside_kids_parent_register($hash_a,$raw);
 $b=surfside_kids_parent_register($hash_b,$parent_raw);
 $account=surfside_kids_parent_account($hash_a);
@@ -2833,10 +2833,18 @@ $auto_session_a=str_repeat('7',32); $auto_session_b=str_repeat('8',32);
 $auto_session_template=$wpdb->rows['fixture_surfside_kids_sessions'][0];
 $wpdb->rows['fixture_surfside_kids_sessions'][]=array_replace($auto_session_template,array('id'=>$auto_session_a));
 $wpdb->rows['fixture_surfside_kids_sessions'][]=array_replace($auto_session_template,array('id'=>$auto_session_b));
-foreach (array($auto_session_a,$auto_session_b) as $sid) {
-    $auto_receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('session_id'=>$sid)));
-    expect($auto_receipt['new_count'],1,'fresh attendance commits before worker polls');
+$all_label_children=array_map(static function($child){return array('child_id'=>$child['id'],'group_id'=>'1');},$a['children']);
+foreach (array($auto_session_a=>3,$auto_session_b=>8) as $sid=>$child_count) {
+    $auto_receipt=surfside_kids_parent_checkin_complete($claims,array_replace($body,array('session_id'=>$sid,'children'=>array_slice($all_label_children,0,$child_count))));
+    expect($auto_receipt['new_count'],$child_count,'fresh attendance commits before worker polls');
 }
+expect($wpdb->rows['fixture_surfside_kids_print_intents'][1]['label_count'],4,'three children plus guardian');
+expect($wpdb->rows['fixture_surfside_kids_print_intents'][2]['label_count'],9,'eight children plus guardian');
+expect($wpdb->rows['fixture_surfside_kids_print_intents'][1]['state'],'auto_pending','four labels eligible automatically');
+expect($wpdb->rows['fixture_surfside_kids_print_intents'][2]['state'],'auto_pending','nine labels eligible automatically');
+expect(surfside_kids_live_count_supported(4),false,'synthetic limit unchanged');
+expect(surfside_kids_live_count_supported(9,'family_test'),true,'maximum family count supported');
+expect(surfside_kids_live_count_supported(10,'family_test'),false,'oversized family batch denied');
 $auto_intents=&$wpdb->rows['fixture_surfside_kids_print_intents'];
 $auto_intents[1]['created_at']=gmdate('Y-m-d H:i:s',time()-2);
 $auto_id_a=$auto_intents[1]['id']; $auto_id_b=$auto_intents[2]['id'];
@@ -2855,17 +2863,31 @@ $auto_intents[2]['created_at']=gmdate('Y-m-d H:i:s');
 expect(surfside_kids_live_claim_receive($auto_request)['job'],null,'synthetic worker cannot promote pending family');
 $auto_job=surfside_kids_family_claim_receive($auto_request)['job'];
 expect($auto_job['job_id'],$auto_id_a,'oldest fresh family promoted without admin action');
+expect($auto_job['label_count'],4,'claim preserves four labels');
 expect(surfside_kids_family_claim_receive($auto_request)['job']['job_id'],$auto_id_a,'claim replay retains same job');
 expect(count($wpdb->rows['fixture_surfside_kids_print_jobs']),2,'second request waits while first claimed');
 $auto_body=array_merge($auto_claim,array('job_id'=>$auto_id_a));
 $auto_payload=surfside_kids_family_payload_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_body)));
+expect(count(json_decode($auto_payload['payload_json'],true)['children']),3,'three personalized child labels resolved');
 $auto_body['payload_sha256']=$auto_payload['payload_sha256'];
 expect(surfside_kids_family_start_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_body)))['send_granted'],true,'automatic job uses existing grant');
-$auto_evidence=array_replace($family_evidence,array('ipp_job_name'=>'surfside-'.$auto_claim['claim_id']));
+$auto_evidence=array_replace($family_evidence,array('ipp_job_name'=>'surfside-'.$auto_claim['claim_id'],'impressions_completed'=>4));
 $auto_result=array_merge($auto_claim,array('job_id'=>$auto_id_a,'outcome'=>'completed','evidence'=>$auto_evidence));
 expect(surfside_kids_family_result_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_result)))['job']['state'],'completed','automatic job completes');
 $auto_claim['claim_id']=str_repeat('5',32);
-expect(surfside_kids_family_claim_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_claim)))['job']['job_id'],$auto_id_b,'next family promoted when printer slot released');
+$nine_job=surfside_kids_family_claim_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($auto_claim)))['job'];
+expect($nine_job['job_id'],$auto_id_b,'next family promoted when printer slot released');
+expect($nine_job['label_count'],9,'claim preserves nine labels');
+$nine_body=array_merge($auto_claim,array('job_id'=>$auto_id_b));
+$nine_payload=surfside_kids_family_payload_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($nine_body)));
+expect(count(json_decode($nine_payload['payload_json'],true)['children']),8,'eight personalized child labels resolved');
+$nine_body['payload_sha256']=$nine_payload['payload_sha256'];
+expect(surfside_kids_family_start_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($nine_body)))['send_granted'],true,'nine-label grant');
+$nine_evidence=array_replace($family_evidence,array('ipp_job_name'=>'surfside-'.$auto_claim['claim_id'],'impressions_completed'=>8));
+$nine_result=array_merge($auto_claim,array('job_id'=>$auto_id_b,'outcome'=>'completed','evidence'=>$nine_evidence));
+expect(is_wp_error(surfside_kids_family_result_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($nine_result)))),true,'partial batch cannot complete');
+$nine_result['evidence']['impressions_completed']=9;
+expect(surfside_kids_family_result_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($nine_result)))['job']['state'],'completed','nine exact impressions complete');
 unset($auto_intents);
 $wpdb->rows=$auto_snapshot;
 

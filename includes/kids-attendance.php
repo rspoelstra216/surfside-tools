@@ -50,7 +50,7 @@ function surfside_kids_record_print_intent($t,$marker,$session_id,$family,$stati
         'station_id'=>(int)$station['id'],'printer_id'=>$printer_id,
         'printer_slug'=>$printer['slug'] ?? null,'profile'=>$printer['profile'] ?? null,
         'child_ids'=>$encoded,'guardian_tag'=>$tag?1:0,'label_count'=>count($children)+($tag?1:0),
-        'state'=>$routable?(surfside_kids_live_count_supported(count($children)+($tag?1:0))?'auto_pending':'held'):'needs_printer','created_at'=>$now),$marker);
+        'state'=>$routable?(surfside_kids_live_count_supported(count($children)+($tag?1:0),'family_test')?'auto_pending':'held'):'needs_printer','created_at'=>$now),$marker);
 }
 
 /** Caller must already have verified the Firebase token. This is a test-only
