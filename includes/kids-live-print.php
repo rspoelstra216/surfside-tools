@@ -27,19 +27,19 @@ function surfside_kids_cancel_live_test($id) {
     global $wpdb;
     $row = surfside_kids_print_job($id);
     if ($wpdb->last_error) return 'print_failed';
-    if (!$row || $row['kind'] !== 'live_test' || (int)$row['dispatch_eligible'] !== 1) return 'print_invalid';
+    if (!$row || !in_array($row['kind'],array('live_test','family_test'),true) || (int)$row['dispatch_eligible'] !== 1) return 'print_invalid';
     if ($row['state'] === 'cancelled') return 'print_cancelled';
     if (!in_array($row['state'],array('queued','claimed'),true)) return 'print_invalid';
     $changed = $wpdb->update(surfside_kids_table_names()['print_jobs'],array(
         'state'=>'cancelled','active_printer_id'=>null,'reason'=>'operator_cancelled_before_send',
         'updated_at'=>gmdate('Y-m-d H:i:s'),
-    ),array('job_id'=>$id,'kind'=>'live_test','dispatch_eligible'=>1,'state'=>$row['state']),
+    ),array('job_id'=>$id,'kind'=>$row['kind'],'dispatch_eligible'=>1,'state'=>$row['state']),
     array('%s','%d','%s','%s'),array('%s','%s','%d','%s'));
     return $changed === 1 ? 'print_cancelled' : 'print_failed';
 }
 
-function surfside_kids_live_owned($row,$body,$record) {
-    return is_array($row) && $row['kind'] === 'live_test' && (int)$row['dispatch_eligible'] === 1 &&
+function surfside_kids_live_owned($row,$body,$record,$kind='live_test') {
+    return is_array($row) && $row['kind'] === $kind && (int)$row['dispatch_eligible'] === 1 &&
         surfside_kids_live_count_supported((int)$row['label_count']) && surfside_kids_live_profile_supported($row['profile']) &&
         $row['printer_slug'] === $body['printer_id'] && ($row['claim_id'] ?? null) === $body['claim_id'] &&
         ($row['claim_generation'] ?? null) === $record['generation'];
@@ -48,7 +48,7 @@ function surfside_kids_live_owned($row,$body,$record) {
 function surfside_kids_live_response($row=null,$send_granted=false) {
     $job = $row === null ? null : array(
         'job_id'=>$row['job_id'],'claim_id'=>$row['claim_id'],'printer_id'=>$row['printer_slug'],
-        'profile'=>$row['profile'],'kind'=>'live_test','label_count'=>(int)$row['label_count'],'state'=>$row['state'],
+        'profile'=>$row['profile'],'kind'=>$row['kind'],'label_count'=>(int)$row['label_count'],'state'=>$row['state'],
         'dispatch_eligible'=>true,
         'evidence'=>isset($row['live_evidence']) ? json_decode($row['live_evidence'],true) : null,
     );
@@ -66,7 +66,7 @@ function surfside_kids_live_printer($record,$slug) {
     return $printer;
 }
 
-function surfside_kids_live_claim_receive($request) {
+function surfside_kids_live_claim_receive($request,$kind='live_test') {
     global $wpdb;
     $record = surfside_kids_print_service_authenticate($request);
     if (is_wp_error($record)) return $record;
@@ -75,27 +75,27 @@ function surfside_kids_live_claim_receive($request) {
     if (!in_array($body['printer_id'],$record['printers'],true)) return surfside_kids_claim_error(403,'Printer outside credential scope.');
     $prior = surfside_kids_claim_read('claim_id',$body['claim_id']);
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Claim lookup unavailable.');
-    if ($prior) return surfside_kids_live_owned($prior,$body,$record) ?
+    if ($prior) return surfside_kids_live_owned($prior,$body,$record,$kind) ?
         surfside_kids_live_response($prior) : surfside_kids_claim_error(409,'Claim identity conflict.');
     $printer = surfside_kids_live_printer($record,$body['printer_id']);
     if (is_wp_error($printer)) return $printer;
     $row = surfside_kids_claim_read('printer_slug',$body['printer_id']);
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Queue lookup unavailable.');
-    if (!$row || $row['kind'] !== 'live_test' || (int)$row['dispatch_eligible'] !== 1) return surfside_kids_live_response();
+    if (!$row || $row['kind'] !== $kind || (int)$row['dispatch_eligible'] !== 1) return surfside_kids_live_response();
     if ($row['state'] !== 'queued' || ($row['claim_id'] ?? null) !== null ||
         $row['profile'] !== $printer['profile'] || !surfside_kids_live_count_supported((int)$row['label_count'])) {
-        return surfside_kids_live_owned($row,$body,$record) ?
+        return surfside_kids_live_owned($row,$body,$record,$kind) ?
             surfside_kids_live_response($row) : surfside_kids_claim_error(409,'Pending physical claim or configuration conflict.');
     }
     $changed = $wpdb->update(surfside_kids_table_names()['print_jobs'],array(
         'state'=>'claimed','claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],
         'reason'=>'live_claimed','updated_at'=>gmdate('Y-m-d H:i:s'),
-    ),array('job_id'=>$row['job_id'],'state'=>'queued','kind'=>'live_test','dispatch_eligible'=>1,
+    ),array('job_id'=>$row['job_id'],'state'=>'queued','kind'=>$kind,'dispatch_eligible'=>1,
         'claim_id'=>null,'active_printer_id'=>(int)$row['printer_id'],'profile'=>$printer['profile'],'label_count'=>(int)$row['label_count']),
     array('%s','%s','%s','%s','%s'),array('%s','%s','%s','%d','%s','%d','%s','%d'));
     $prior = surfside_kids_claim_read('claim_id',$body['claim_id']);
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Claim verification unavailable.');
-    if (surfside_kids_live_owned($prior,$body,$record)) return surfside_kids_live_response($prior);
+    if (surfside_kids_live_owned($prior,$body,$record,$kind)) return surfside_kids_live_response($prior);
     return surfside_kids_claim_error($changed === false ? 503 : 409,'Live claim could not be confirmed.');
 }
 
@@ -173,7 +173,7 @@ function surfside_kids_live_evidence($evidence,$claim_id,$outcome,$label_count=1
     return $ordered;
 }
 
-function surfside_kids_live_result_receive($request) {
+function surfside_kids_live_result_receive($request,$kind='live_test') {
     global $wpdb;
     $record = surfside_kids_print_service_authenticate($request);
     if (is_wp_error($record)) return $record;
@@ -183,7 +183,7 @@ function surfside_kids_live_result_receive($request) {
     if (!in_array($body['printer_id'],$record['printers'],true)) return surfside_kids_claim_error(403,'Printer outside credential scope.');
     $row = surfside_kids_claim_read('job_id',$body['job_id']);
     if ($wpdb->last_error) return surfside_kids_claim_error(503,'Result lookup unavailable.');
-    if (!surfside_kids_live_owned($row,$body,$record)) return surfside_kids_claim_error(409,'Claim identity conflict.');
+    if (!surfside_kids_live_owned($row,$body,$record,$kind)) return surfside_kids_claim_error(409,'Claim identity conflict.');
     $evidence = surfside_kids_live_evidence($body['evidence'],$body['claim_id'],$body['outcome'],(int)$row['label_count']);
     if ($evidence === null) return surfside_kids_claim_error(400,'Invalid IPP evidence.');
     $target = $body['outcome'];
@@ -208,12 +208,12 @@ function surfside_kids_live_result_receive($request) {
         'state'=>$target,'active_printer_id'=>$target === 'completed' ? null : (int)$row['printer_id'],
         'live_evidence'=>$encoded,'reason'=>$target === 'completed' ? 'ipp_verified_output' : 'live_'.$target,
         'updated_at'=>gmdate('Y-m-d H:i:s'),
-    ),array('job_id'=>$body['job_id'],'state'=>$row['state'],'kind'=>'live_test','dispatch_eligible'=>1,
+    ),array('job_id'=>$body['job_id'],'state'=>$row['state'],'kind'=>$kind,'dispatch_eligible'=>1,
         'claim_id'=>$body['claim_id'],'claim_generation'=>$record['generation'],'live_evidence'=>$row['live_evidence'] ?? null,'label_count'=>(int)$row['label_count']),
     array('%s','%d','%s','%s','%s'),array('%s','%s','%s','%d','%s','%s','%s','%d'));
     $row = surfside_kids_claim_read('job_id',$body['job_id']);
     if ($wpdb->last_error || $changed === false) return surfside_kids_claim_error(503,'Result verification unavailable.');
-    if (surfside_kids_live_owned($row,$body,$record) && $row['state'] === $target &&
+    if (surfside_kids_live_owned($row,$body,$record,$kind) && $row['state'] === $target &&
         ($row['live_evidence'] ?? null) === $encoded) return surfside_kids_live_response($row);
     return surfside_kids_claim_error(409,'Result changed; reconcile without resending.');
 }

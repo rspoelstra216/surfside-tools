@@ -76,6 +76,8 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 15;
 expect(surfside_kids_operational(), false, 'schema v15 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 16;
 expect(surfside_kids_operational(), false, 'schema v16 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 17;
+expect(surfside_kids_operational(), false, 'schema v17 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = SURFSIDE_KIDS_SCHEMA_VERSION + 1;
 expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = SURFSIDE_KIDS_SCHEMA_VERSION;
@@ -128,7 +130,7 @@ expect(isset(surfside_tools_workspace_catalog()['kids']), true, 'Enabled module 
 // Group repository fixture: only synthetic configuration, no actual database.
 define('ARRAY_A', 'ARRAY_A');
 function wp_unslash($value) { return $value; }
-function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_station_') || str_starts_with($action, 'surfside_kids_session_') || str_starts_with($action, 'surfside_kids_family_edit_') || str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
+function wp_verify_nonce($nonce, $action) { if (str_starts_with($action, 'surfside_kids_station_') || str_starts_with($action, 'surfside_kids_session_') || str_starts_with($action, 'surfside_kids_family_edit_') || str_starts_with($action, 'surfside_kids_create_test_family_') || str_starts_with($action, 'surfside_kids_queue_family_test_') || str_starts_with($action, 'surfside_kids_queue_live_test_') || str_starts_with($action, 'surfside_kids_cancel_live_test_') || str_starts_with($action, 'surfside_kids_queue_protocol_test_') || str_starts_with($action, 'surfside_kids_queue_test_print_') || str_starts_with($action, 'surfside_kids_cancel_test_print_')) return $nonce === 'valid:' . $action; if (in_array($action, array('surfside_kids_configure_print_service','surfside_kids_revoke_print_service'), true)) return $nonce === 'valid:' . $action; return $nonce === 'valid' && in_array($action, array('surfside_kids_groups','surfside_kids_equipment'), true); }
 function wp_die($message, $title='', $args=array()) { throw new RuntimeException((string) ($args['response'] ?? 500)); }
 class KidsTestDatabase {
     public $prefix = 'fixture_';
@@ -322,6 +324,7 @@ expect(surfside_kids_save_equipment('stations',$station),'denied','disabled modu
 class KidsPrintQueueTestDatabase extends KidsEquipmentTestDatabase {
     public $jobs = array();
     public function get_results($sql,$mode) {
+        if (str_contains($sql,'fixture_surfside_kids_print_intents')) return array();
         if (str_contains($sql,'fixture_surfside_kids_print_jobs')) {
             $this->reads++;
             return array_slice(array_reverse(array_values($this->jobs)),0,150);
@@ -1005,7 +1008,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v17 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v18 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -1027,7 +1030,7 @@ class KidsConfigurationEngineFixture extends KidsFamilySchemaFixture {
     }
     public function query($sql) {
         $this->alters[]=$sql;
-        if (!preg_match('/\AALTER TABLE (fixture_surfside_kids_(?:groups|stations|printers)) ENGINE=InnoDB\z/',$sql,$parts) || $this->fail_conversion) return false;
+        if (!preg_match('/\AALTER TABLE (fixture_surfside_kids_(?:groups|stations|printers|print_jobs)) ENGINE=InnoDB\z/',$sql,$parts) || $this->fail_conversion) return false;
         $this->engines[$parts[1]]='InnoDB';
         return 1;
     }
@@ -1038,14 +1041,15 @@ $tables=surfside_kids_table_names();
 $wpdb->engines[$tables['groups']]='MyISAM';
 $wpdb->engines[$tables['stations']]='MyISAM';
 $wpdb->engines[$tables['printers']]='MyISAM';
+$wpdb->engines[$tables['print_jobs']]='MyISAM';
 expect(surfside_kids_verify_schema($failure),false,'legacy group engine fails verification');
 expect($failure,'engine_required:groups','diagnostic identifies group storage engine');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'explicit upgrade converts legacy configuration');
-expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB','ALTER TABLE '.$tables['printers'].' ENGINE=InnoDB'),'only permitted plugin tables converted');
-expect(surfside_kids_verify_schema($failure),true,'v17 verified after conversion');
+expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB','ALTER TABLE '.$tables['printers'].' ENGINE=InnoDB','ALTER TABLE '.$tables['print_jobs'].' ENGINE=InnoDB'),'only permitted plugin tables converted');
+expect(surfside_kids_verify_schema($failure),true,'v18 verified after conversion');
 expect($failure,null,'verification clears previous diagnostic');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'retry is safe');
-expect(count($wpdb->alters),3,'no redundant engine conversions');
+expect(count($wpdb->alters),4,'no redundant engine conversions');
 $wpdb->engines[$wpdb->options]='MyISAM';
 expect(surfside_kids_verify_schema($failure),true,'nontransactional WordPress options no longer block upgrade');
 expect($failure,null,'no core engine requirement');
@@ -1057,7 +1061,7 @@ $wpdb->engines[$tables['print_intents']]='MyISAM';
 expect(surfside_kids_verify_schema($failure),false,'print intent storage must be transactional');
 expect($failure,'engine_required:print_intents','outbox engine diagnostic');
 $wpdb->engines[$tables['print_intents']]='InnoDB';
-expect(count($wpdb->alters),3,'core table never altered');
+expect(count($wpdb->alters),4,'core table never altered');
 $wpdb->engines[$wpdb->options]='InnoDB';
 $wpdb->engines[$tables['stations']]='MyISAM';
 $wpdb->fail_conversion=true;
@@ -2597,6 +2601,16 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
     public $station_reads=0;
     public $expire_before_commit=false;
     public function query($query) {
+        if (is_array($query) && str_starts_with($query[0],'UPDATE fixture_surfside_kids_print_jobs SET state=')) {
+            $args=$query[1];
+            if ($this->snapshot===null || $args[6]!==$this->marker) return 0;
+            foreach ($this->rows['fixture_surfside_kids_print_jobs'] as &$job) {
+                if ($job['job_id']===$args[1] && $job['state']==='claimed' && $job['claim_id']===$args[2] && $job['claim_generation']===$args[3] && $job['active_printer_id']===$args[4] && $job['label_count']===$args[5]) {
+                    $job['state']='sending'; $job['reason']='live_send_granted'; $job['updated_at']=$args[0]; return 1;
+                }
+            }
+            return 0;
+        }
         if (is_array($query) && str_starts_with($query[0],'INSERT INTO fixture_surfside_kids_station_credentials')) {
             $id=$query[1][0];
             $this->station_credentials[$id]=array('digest'=>$query[1][1] ?? null,'generation'=>$query[1][2] ?? null);
@@ -2604,7 +2618,32 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
         }
         return parent::query($query);
     }
+    public function get_results($query,$mode) {
+        if ($query==='SELECT id FROM fixture_surfside_kids_groups ORDER BY id LIMIT 101 FOR UPDATE') return array(array('id'=>1),array('id'=>3));
+        if (is_array($query) && str_contains($query[0],'FROM fixture_surfside_kids_printers WHERE slug IN')) return array_values($this->printer_rows);
+        return parent::get_results($query,$mode);
+    }
+    public function update($table,$data,$where,$formats=null,$where_formats=null) {
+        if ($table!=='fixture_surfside_kids_print_jobs') return parent::update($table,$data,$where);
+        foreach ($this->rows[$table] ?? array() as $i=>$row) {
+            if (!surfside_kids_family_values_match($row,$where)) continue;
+            $this->rows[$table][$i]=array_replace($row,$data); return 1;
+        }
+        return 0;
+    }
     public function get_row($query,$mode) {
+        if (str_contains($query[0],'FROM fixture_surfside_kids_print_intents WHERE id=')) {
+            foreach ($this->rows['fixture_surfside_kids_print_intents'] ?? array() as $intent)
+                if ($intent['id']===$query[1][0]) return $intent;
+            return null;
+        }
+        if (str_contains($query[0],'FROM fixture_surfside_kids_print_jobs WHERE')) {
+            foreach ($this->rows['fixture_surfside_kids_print_jobs'] ?? array() as $job) {
+                $key=str_contains($query[0],'WHERE claim_id')?'claim_id':(str_contains($query[0],'WHERE printer_slug')?'printer_slug':'job_id');
+                if ($job[$key]===$query[1][0] && ($key!=='printer_slug' || $job['active_printer_id']!==null)) return $job;
+            }
+            return null;
+        }
         if (str_contains($query[0],'FROM fixture_surfside_kids_station_credentials')) {
             if (str_contains($query[0],'FOR UPDATE')) {
                 if ($this->snapshot===null || $this->marker!==$query[1][1]) return null;
@@ -2632,6 +2671,7 @@ class KidsCompletionFixture extends KidsAttendanceFixture {
         return parent::get_row($query,$mode);
     }
     public function get_var($query) {
+        if ($query==='SELECT @surfside_kids_registration') return $this->marker;
         if (str_starts_with($query[0],'SELECT COUNT(*) FROM fixture_surfside_kids_attendance')) {
             $count=0;
             foreach ($this->rows['fixture_surfside_kids_attendance'] ?? array() as $row)
@@ -2735,6 +2775,47 @@ expect($receipt['new_count'],1,'separate sibling recorded');
 expect($wpdb->rows['fixture_surfside_kids_attendance'][1]['guardian_tag_requested'],0,'youth tag suppressed');
 expect(count($wpdb->rows['fixture_surfside_kids_session_claims']),1,'one family claim shared');
 expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no dispatchable print job generated');
+$family_intent=$wpdb->rows['fixture_surfside_kids_print_intents'][0];
+$family_job_id=$family_intent['id'];
+$family_token=str_repeat('c',64); $family_generation=str_repeat('d',32);
+$prior_credential=get_option(SURFSIDE_KIDS_PRINT_CREDENTIAL,false);
+$prior_heartbeat=get_option(SURFSIDE_KIDS_PRINT_HEARTBEAT,false);
+$prior_health=get_option(SURFSIDE_KIDS_PRINT_HEALTH,false);
+$options[SURFSIDE_KIDS_PRINT_CREDENTIAL]=array('generation'=>$family_generation,'digest'=>hash('sha256',$family_token),'printers'=>array('kids-printer-1'));
+$options[SURFSIDE_KIDS_PRINT_HEARTBEAT]=array('generation'=>$family_generation,'received_at'=>time());
+$options[SURFSIDE_KIDS_PRINT_HEALTH]=array('generation'=>$family_generation,'received_at'=>time(),'printers'=>array('kids-printer-1'=>array('profile'=>'ql820nwbc-dk1234','monitoring'=>'responding','blockers'=>array())));
+expect(surfside_kids_queue_family_test($family_job_id),'denied','non-admin cannot authorize personalized print');
+$role='admin';
+expect(surfside_kids_queue_family_test($family_job_id),'print_family_queued','admin explicitly authorizes held request');
+expect(surfside_kids_queue_family_test($family_job_id),'print_duplicate','release idempotent');
+$family_claim=array('protocol_version'=>1,'printer_id'=>'kids-printer-1','claim_id'=>str_repeat('e',32));
+$family_request=new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($family_claim));
+expect(surfside_kids_live_claim_receive($family_request)['job'],null,'old synthetic worker cannot claim family job');
+expect(surfside_kids_family_claim_receive($family_request)['job']['kind'],'family_test','family worker claims personalized job');
+$family_start=array_merge($family_claim,array('job_id'=>$family_job_id));
+$family_payload_request=new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($family_start));
+expect(is_wp_error(surfside_kids_family_payload_receive(new KidsHeartbeatRequest('Bearer '.str_repeat('f',64),json_encode($family_start)))),true,'invalid credential cannot access payload');
+$family_payload=surfside_kids_family_payload_receive($family_payload_request);
+expect(is_array($family_payload),true,'owned claim obtains personalized payload');
+expect(hash('sha256',$family_payload['payload_json']),$family_payload['payload_sha256'],'payload hash binds exact bytes');
+$family_start['payload_sha256']=str_repeat('0',64);
+expect(is_wp_error(surfside_kids_family_start_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($family_start)))),true,'wrong payload hash denies grant');
+$family_start['payload_sha256']=$family_payload['payload_sha256'];
+$family_start_request=new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($family_start));
+expect(surfside_kids_family_start_receive($family_start_request)['send_granted'],true,'exact payload gets one-time grant');
+expect(surfside_kids_family_start_receive($family_start_request)['send_granted'],false,'replay cannot grant');
+expect(is_wp_error(surfside_kids_family_payload_receive($family_payload_request)),true,'payload denied after grant');
+$family_evidence=array('printer_uuid'=>'urn:uuid:11111111-1111-1111-1111-111111111111',
+    'ipp_job_id'=>1,'ipp_job_uuid'=>'urn:uuid:22222222-2222-2222-2222-222222222222',
+    'ipp_job_name'=>'surfside-'.$family_claim['claim_id'],'job_state'=>'completed',
+    'job_state_reasons'=>'job-completed-successfully','impressions_completed'=>2);
+$family_result=array_merge($family_claim,array('job_id'=>$family_job_id,'outcome'=>'completed','evidence'=>$family_evidence));
+expect(surfside_kids_family_result_receive(new KidsHeartbeatRequest('Bearer '.$family_token,json_encode($family_result)))['job']['state'],'completed','exact personalized count completes');
+$options[SURFSIDE_KIDS_PRINT_CREDENTIAL]=$prior_credential;
+$options[SURFSIDE_KIDS_PRINT_HEARTBEAT]=$prior_heartbeat;
+$options[SURFSIDE_KIDS_PRINT_HEALTH]=$prior_health;
+$role='kids-manager';
+
 expect(count($wpdb->rows['fixture_surfside_kids_print_intents']),1,'youth-only completion produces no print intent');
 $wpdb->station_rows[1]['printer_id']=null;
 $next_session=str_repeat('f',32);
