@@ -268,3 +268,17 @@ Tools Admins may explicitly enable heartbeat email monitoring and designate an o
 
 Requires healthy WordPress cron, database advisory locking and outbound mail; scheduling may be delayed on low-traffic sites, and a complete website outage cannot be independently detected. Mail acceptance is not inbox delivery. No schema or Mac worker update. Live validation: enable using an explicit operations address, allow an initial monitoring check, stop the development worker for at least five minutes, verify one offline email, restart and confirm one recovery email, then verify no duplicates and disable if not needed. Never stop or replace a worker with unresolved print jobs. Temporary development Mac daemon remains disabled until background LAN connectivity is resolved; foreground operation is validated. Uninstall the daemon during permanent server migration, reconcile existing jobs and credentials before enabling the replacement.
 
+
+
+### Browser phone lookup preview
+
+The existing universal station QR now opens a phone entry form after the station-bound cookie exchange. US ten-digit phone numbers (including common formatting and optional +1) are normalized at lookup time. Match only existing test-family guardian membership records, with a maximum of two distinct matches to identify ambiguity. This preview does not alter guardian records or require a schema upgrade. The form POST requires the canonical HTTPS origin, valid unexpired station session and cookie-bound CSRF proof; submitted numbers are not included in URLs, responses, limiter keys or application diagnostic logs. Existing public IP throttling (60 attempts per 15 minutes) and a separate session bucket (10 attempts per 15-minute session) limit repeated lookups; these lightweight transient counters are not atomic under concurrent requests and are not identity authentication.
+
+All public match outcomes display the same generic completion message, without names, family IDs, phone existence, or check-in authority. An authenticated Tools Admin testing the same page can see the category (one test family, no test family, or ambiguous). No attendance, printing, account linkage, guest registration or family editing. Staff can continue using the established app workflow. Next milestones: safe returning-family continuation, reusable guest registration, child selection and shared backend check-in/printing. Decide the minimal appropriate check-in-only verification before disclosing real children's records; do not require an app account or SMS for initial web check-in. At production scale use an indexed normalized lookup rather than relying on formatted-column matching.
+
+Live acceptance: scan the current QR with an ordinary camera, enter a known test-family phone, an unmatched number and a formatted equivalent while authenticated as Tools Admin in the same browser. Verify match classification, and verify ordinary visitors cannot distinguish the outcomes. Check invalid format, expired station session, no new attendance or print jobs. Existing app QR workflow unchanged.
+
+### Deferred alert enhancements
+
+Allow multiple validated comma-separated operations email recipients in the print service alert settings. When Twilio is integrated, consider opt-in SMS delivery for operational offline/recovery alerts with the same incident suppression. Operational SMS is separate from parent phone lookup and is not a prerequisite for initial browser check-in.
+
