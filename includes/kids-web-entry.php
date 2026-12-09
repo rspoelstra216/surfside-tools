@@ -251,7 +251,18 @@ function surfside_kids_web_entry_document() {
                 <p class="preview"><?php echo esc_html(array('matched'=>'Admin preview: one matching test family.','none'=>'Admin preview: no matching test family.','ambiguous'=>'Admin preview: more than one matching test family.')[$lookup['preview_match']]); ?></p>
             <?php endif; ?>
             <?php if (!empty($selection['completed'])) : ?>
-                <p><a href="<?php echo esc_url($reset_url); ?>">Done</a></p>
+                <?php if (!$kiosk): ?>
+                    <section class="kids-account-invitation" aria-labelledby="kids-account-title">
+                        <h3 id="kids-account-title">Make next time even easier</h3>
+                        <p>Create a free My Surfside account and link your existing family for faster check-in directly from the Surfside app.</p>
+                        <a class="kids-account-action" href="<?php echo esc_url('surfsidefellowship://my-surfside',array('surfsidefellowship')); ?>">Get Started with My Surfside</a>
+                        <p class="kids-account-detail">Open the Surfside app and choose My Surfside &rarr; My Family. During testing, ask the Kids team for an invitation to link your existing family. No need to register again.</p>
+                        <p class="kids-account-stores">Need the app? <a href="https://apps.apple.com/us/app/surfside-community-fellowship/id6821099177">App Store</a> &middot; <a href="https://play.google.com/store/apps/details?id=org.surfsidefellowship.app">Google Play</a></p>
+                        <p><a href="<?php echo esc_url($reset_url); ?>">Maybe later</a></p>
+                    </section>
+                <?php else: ?>
+                    <p><a href="<?php echo esc_url($reset_url); ?>">Done</a></p>
+                <?php endif; ?>
             <?php elseif ($show_selection) : ?>
                 <?php if (empty($selection['prepared'])) surfside_kids_web_selection_form($lookup['options'],$cookie); ?>
                 <p><a href="<?php echo esc_url($reset_url); ?>">Start over</a></p>
