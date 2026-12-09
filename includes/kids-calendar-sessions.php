@@ -92,9 +92,9 @@ function surfside_kids_calendar_session_form($groups) {
     if (!surfside_kids_sessions_access() || !$groups || !function_exists('surfside_tools_calendar_get_all_events')) return;
     $events=surfside_tools_calendar_get_all_events();
     $events=array_filter($events,static function($event){return empty($event['all_day']) && !empty($event['start_time']);});
-    echo '<details><summary>Generate sessions from church calendar</summary>';
+    echo '<details><summary>Generate check-in dates from church calendar</summary>';
     if (!$events) { echo '<p>No published timed calendar events are available.</p></details>'; return; }
-    echo '<p>Create occurrences for the next 30 days, including today. Existing sessions are retained. Run again when more dates are needed.</p>';
+    echo '<p>Create occurrences for the next 30 days, including today. Existing check-in dates are retained. Run again when more dates are needed.</p>';
     echo '<form method="post" action="'.esc_url(surfside_kids_dashboard_url('sessions')).'">';
     echo '<input type="hidden" name="surfside_kids_action" value="session_calendar_generate">';
     wp_nonce_field('surfside_kids_session_calendar_generate','surfside_kids_session_nonce');
@@ -105,9 +105,9 @@ function surfside_kids_calendar_session_form($groups) {
         echo '<option value="'.esc_attr($event['id']).'">'.esc_html($label).'</option>';
     }
     echo '</select></label></p>';
-    echo '<p><label>Minutes before service <input type="number" name="calendar_session[before]" min="0" max="180" value="30" required></label></p>';
-    echo '<p><label>Minutes after service starts <input type="number" name="calendar_session[after]" min="1" max="360" value="30" required></label></p>';
+    echo '<p><label>Minutes before service or event <input type="number" name="calendar_session[before]" min="0" max="180" value="30" required></label></p>';
+    echo '<p><label>Minutes after service or event starts <input type="number" name="calendar_session[after]" min="1" max="360" value="30" required></label></p>';
     echo '<fieldset><legend>Participating ministry groups</legend>';
     foreach ($groups as $group) echo '<p><label><input type="checkbox" name="calendar_session[groups][]" value="'.esc_attr($group['id']).'"> '.esc_html($group['name']).'</label></p>';
-    echo '</fieldset><button class="surfside-staff-button" type="submit">Generate sessions</button></form></details>';
+    echo '</fieldset><button class="surfside-staff-button" type="submit">Generate check-in dates</button></form></details>';
 }
