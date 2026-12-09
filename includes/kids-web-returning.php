@@ -39,9 +39,10 @@ function surfside_kids_web_returning_fields($raw) {
  * Match the guardian's surname or a child's surname in that household. Resolve identity
  * ambiguity BEFORE checking child permissions; never select a guardian merely
  * because one of two people sharing the details has a grant. This preview
- * returns a boolean only, not identity, roster or attendance authority.
+ * returns a boolean and optionally an internal guardian context; no authority.
  */
-function surfside_kids_web_returning_match($state,$fields) {
+function surfside_kids_web_returning_match($state,$fields,&$guardian=null) {
+    $guardian=null;
     $family=$state['family'] ?? null;
     if (!surfside_kids_family_id_valid($family)) return false;
     global $wpdb;
@@ -87,10 +88,12 @@ function surfside_kids_web_returning_match($state,$fields) {
                 AND NOT EXISTS (SELECT 1 FROM {$t['safety_events']} y WHERE y.family_id=x.family_id AND y.child_id=x.child_id AND y.subject_id=x.subject_id AND y.kind=x.kind AND y.revision>x.revision))
         LIMIT 1",$family,$matched[0],$fields['guardian_last'],$fields['guardian_last'],$phone,'1'.$phone,'+1'.$phone),ARRAY_A);
     if ($wpdb->last_error || !is_array($eligible)) return null;
-    return count($eligible)===1;
+    if (count($eligible)!==1) return false;
+    $guardian=array('id'=>$matched[0],'phone'=>$phone);
+    return true;
 }
 
-function surfside_kids_web_returning_submit($cookie,$raw,$origin,$fetch_site,$now=null) {
+function surfside_kids_web_returning_submit($cookie,$raw,$origin,$fetch_site,$now=null,$selection_preview=false) {
     $now=$now ?? time();
     if (!surfside_kids_web_qr_enabled() ||
         !in_array($origin,array('https://surfsidefellowship.org','','null'),true) ||
@@ -104,9 +107,23 @@ function surfside_kids_web_returning_submit($cookie,$raw,$origin,$fetch_site,$no
     if (!surfside_kids_web_phone_rate_limit($cookie,$context['expires_at'],$now)) return array('status'=>429);
     $fields=surfside_kids_web_returning_fields($raw);
     if ($fields===null) return array('status'=>400);
-    $match=surfside_kids_web_returning_match($state,$fields);
+    $match=surfside_kids_web_returning_match($state,$fields,$guardian);
     if ($match===null) return array('status'=>503);
     // No child identifier, stored name, birth date, care, pickup or other data.
     // A phone and surname are low-assurance confirmation, not identity proof.
-    return array('status'=>200,'confirmed'=>$match);
+    $result=array('status'=>200,'confirmed'=>$match);
+    if ($selection_preview) {
+        // Reset any previous selection proof on a new confirmation attempt.
+        unset($state['confirmed_surname']);
+        if ($match) $state['confirmed_surname']=$fields['guardian_last'];
+        $key=surfside_kids_web_returning_key($cookie);
+        if (get_transient($key)!==$state && !set_transient($key,$state,$state['expires']-$now) &&
+            get_transient($key)!==$state) return array('status'=>503);
+        if ($match) {
+            $options=surfside_kids_web_selection_options($state,$fields,$guardian,$now);
+            if ($options===null) return array('status'=>503);
+            $result['options']=$options;
+        }
+    }
+    return $result;
 }
