@@ -9,6 +9,7 @@ require_once __DIR__ . '/kids-web-phone.php';
 require_once __DIR__ . '/kids-web-returning.php';
 require_once __DIR__ . '/kids-web-selection.php';
 require_once __DIR__ . '/kids-web-guest.php';
+require_once __DIR__ . '/kids-web-kiosk.php';
 
 /** Only switch the display to universal QR on the origin supported by the app. */
 function surfside_kids_web_qr_enabled() {
@@ -36,15 +37,15 @@ function surfside_kids_web_issue($token,$now=null) {
 function surfside_kids_web_context($cookie,$now=null) {
     if (!is_ssl() || !surfside_kids_operational()) return null;
     $now=$now ?? time();
-    if (!is_string($cookie) || !preg_match('/\Av1\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,10})\.([0-9a-f]{32})\.([0-9a-f]{64})\z/',$cookie,$p)) return null;
-    $expires=(int)$p[2];
+    if (!is_string($cookie) || !preg_match('/\A(v[12])\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,10})\.([0-9a-f]{32})\.([0-9a-f]{64})\z/',$cookie,$p)) return null;
+    $expires=(int)$p[3];
     if ($expires<=$now || $expires>$now+SURFSIDE_KIDS_WEB_TTL) return null;
-    $id=(int)$p[1];
+    $id=(int)$p[2];
     $credential=surfside_kids_station_credential($id);
-    $body='v1.'.$p[1].'.'.$p[2].'.'.$p[3];
-    if (!$credential || !hash_equals(surfside_kids_web_sign($body,$credential['generation']),$p[4])) return null;
     $station=surfside_kids_station_record($id);
-    if (!$station || (int)$station['enabled']!==1 || !isset(surfside_kids_station_modes()[$station['mode']])) return null;
+    if (!$credential || !$station || (int)$station['enabled']!==1 || !isset(surfside_kids_station_modes()[$station['mode']])) return null;
+    $generation=$p[1]==='v2' ? surfside_kids_kiosk_signing_generation($cookie,$station,$credential['generation']) : $credential['generation'];
+    if ($generation===null || !hash_equals(surfside_kids_web_sign(implode('.',array_slice($p,1,4)),$generation),$p[5])) return null;
     return array('station'=>$station,'expires_at'=>$expires);
 }
 
@@ -99,12 +100,21 @@ function surfside_kids_web_entry_document() {
     $selection=null;
     $guest=null;
     $guest_raw=array();
-    $cookie=$_COOKIE[SURFSIDE_KIDS_WEB_COOKIE] ?? null;
+    $kiosk=surfside_kids_kiosk_requested();
+    $cookie=$_COOKIE[$kiosk?SURFSIDE_KIDS_KIOSK_COOKIE:SURFSIDE_KIDS_WEB_COOKIE] ?? null;
+    if (!is_string($cookie) || !str_starts_with($cookie,$kiosk?'v2.':'v1.')) $cookie=null;
     $method=$_SERVER['REQUEST_METHOD'] ?? '';
     $value=$_GET['surfside_kids_checkin'];
     if (!is_ssl() || !surfside_kids_operational() || !surfside_kids_web_qr_enabled()) {
         status_header(503);
         $message='Web check-in is unavailable. Please ask a volunteer for assistance.';
+    } elseif ($value==='kiosk-reset' && $method==='GET') {
+        surfside_kids_kiosk_reset();
+    } elseif ($value==='kiosk-start') {
+        surfside_kids_kiosk_start($method);
+        status_header(403);
+        $kiosk=true;
+        $message='Interactive check-in is unavailable. Return to the station and try again.';
     } elseif ($method!=='GET' && !($method==='POST' && $value==='1')) {
         status_header(405);
         header('Allow: GET, POST');
@@ -185,6 +195,8 @@ function surfside_kids_web_entry_document() {
             if (in_array($lookup['status'],array(401,403,429),true)) $context=null;
         }
     }
+    if ($kiosk && !$context) $message='This kiosk session is unavailable or expired. Return to the station to begin again.';
+    $reset_url=$kiosk?SURFSIDE_KIDS_WEB_ENTRY.'kiosk-reset':surfside_kids_web_fresh_form_url();
     $next=$context && ($lookup['status'] ?? null)===200 && !$returning && !$selection && !$guest;
     $show_guest=($next && ($lookup['next'] ?? '')==='guest') || ($context && ($guest['status'] ?? null)===400);
     $guest_phone=$show_guest ? surfside_kids_web_guest_phone(surfside_kids_web_returning_state($cookie,time())) : null;
@@ -205,6 +217,8 @@ function surfside_kids_web_entry_document() {
     $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
     $css_version=hash_file('sha256',dirname(__DIR__).'/assets/css/kids-station-display.css');
     if ($css_version) $css=add_query_arg('v',substr($css_version,0,16),$css);
+    $kiosk_script=plugins_url('assets/js/kids-web-kiosk.js',dirname(__DIR__).'/surfside-tools.php');
+    if ($kiosk) $kiosk_script=add_query_arg('v',substr(hash_file('sha256',dirname(__DIR__).'/assets/js/kids-web-kiosk.js'),0,16),$kiosk_script);
     $guest_script=plugins_url('assets/js/kids-web-guest.js',dirname(__DIR__).'/surfside-tools.php');
     if ($show_guest) $guest_script=add_query_arg('v',substr(hash_file('sha256',dirname(__DIR__).'/assets/js/kids-web-guest.js'),0,16),$guest_script);
     ?>
@@ -216,9 +230,10 @@ function surfside_kids_web_entry_document() {
     <meta name="robots" content="noindex,nofollow,noarchive">
     <title>Surfside Kids Check In</title>
     <link rel="stylesheet" href="<?php echo esc_url($css); ?>">
+    <?php if ($kiosk): ?><script defer src="<?php echo esc_url($kiosk_script); ?>"></script><?php endif; ?>
     <?php if ($show_guest): ?><script defer src="<?php echo esc_url($guest_script); ?>"></script><?php endif; ?>
 </head>
-<body class="kids-web-checkin">
+<body class="kids-web-checkin<?php echo $kiosk?' kids-web-kiosk':''; ?>"<?php if ($kiosk): ?> data-reset-url="<?php echo esc_url($reset_url); ?>" data-complete="<?php echo !empty($selection['completed'])?'1':'0'; ?>" data-session-seconds="<?php echo $context?max(0,$context['expires_at']-time()):0; ?>"<?php endif; ?>>
 <main>
     <header><p class="eyebrow">SURFSIDE KIDS</p><h1>Kids Check In</h1></header>
     <section id="station-setup">
@@ -230,37 +245,40 @@ function surfside_kids_web_entry_document() {
                 <p class="preview"><?php echo esc_html(array('matched'=>'Admin preview: one matching test family.','none'=>'Admin preview: no matching test family.','ambiguous'=>'Admin preview: more than one matching test family.')[$lookup['preview_match']]); ?></p>
             <?php endif; ?>
             <?php if (!empty($selection['completed'])) : ?>
-                <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Done</a></p>
+                <p><a href="<?php echo esc_url($reset_url); ?>">Done</a></p>
             <?php elseif ($show_selection) : ?>
                 <?php if (empty($selection['prepared'])) surfside_kids_web_selection_form($lookup['options'],$cookie); ?>
-                <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Start over</a></p>
+                <p><a href="<?php echo esc_url($reset_url); ?>">Start over</a></p>
             <?php elseif ($show_guest) : ?>
                 <?php surfside_kids_web_guest_form($cookie,$guest_phone,$guest_groups,$guest_raw); ?>
-                <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Use a different phone number</a></p>
+                <p><a href="<?php echo esc_url($reset_url); ?>">Use a different phone number</a></p>
             <?php elseif (!$show_returning) : ?>
-                <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>">
+                <form method="post" action="<?php echo esc_url(surfside_kids_web_form_action()); ?>">
                     <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
                     <label>Phone number
-                        <input type="tel" name="phone" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="(321) 555-0123" required>
+                        <input type="tel" name="phone" inputmode="tel" autocomplete="<?php echo $kiosk?'off':'tel'; ?>" maxlength="32" placeholder="(321) 555-0123" required>
                     </label>
                     <button type="submit">Continue</button>
                 </form>
             <?php else : ?>
                 <?php if (empty($returning['confirmed'])) : ?>
                 <p>Enter the last name of a guardian or child in your family.</p>
-                    <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>">
+                    <form method="post" action="<?php echo esc_url(surfside_kids_web_form_action()); ?>">
                         <input type="hidden" name="step" value="returning">
                         <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
-                        <label>Last name<input name="guardian_last" maxlength="100" autocomplete="family-name" autocapitalize="words" required></label>
+                        <label>Last name<input name="guardian_last" maxlength="100" autocomplete="<?php echo $kiosk?'off':'family-name'; ?>" autocapitalize="words" required></label>
                         <button type="submit">Continue</button>
                     </form>
                 <?php endif; ?>
-                <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Start over</a></p>
+                <p><a href="<?php echo esc_url($reset_url); ?>">Start over</a></p>
             <?php endif; ?>
+            <?php if ($kiosk && empty($selection['completed'])): ?><p><a href="<?php echo esc_url($reset_url); ?>">Cancel and return to station</a></p><?php endif; ?>
             <p class="preview">Development preview — test families only.</p>
             <p>This preview creates test family records, records test attendance and may print test labels. Use test information only.</p>
+        <?php elseif ($kiosk): ?>
+            <p><a href="<?php echo esc_url($reset_url); ?>">Return to station</a></p>
         <?php elseif (in_array($lookup['reference'] ?? '',array('W04A','W04B'),true)): ?>
-            <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Reload phone entry</a></p>
+            <p><a href="<?php echo esc_url($reset_url); ?>">Reload phone entry</a></p>
         <?php endif; ?>
     </section>
 </main>
