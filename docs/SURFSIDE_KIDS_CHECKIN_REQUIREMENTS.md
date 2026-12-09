@@ -282,3 +282,11 @@ Live acceptance: scan the current QR with an ordinary camera, enter a known test
 
 Allow multiple validated comma-separated operations email recipients in the print service alert settings. When Twilio is integrated, consider opt-in SMS delivery for operational offline/recovery alerts with the same incident suppression. Operational SMS is separate from parent phone lookup and is not a prerequisite for initial browser check-in.
 
+
+
+### Browser returning-family confirmation preview
+
+After phone entry, every visitor sees the same Returning family / First visit continuation options. No phone-only existence disclosure, roster disclosure or volunteer gate for ordinary continuation. Returning family preview asks for guardian first/last name and one child's first/preferred name, last name and birth date. A short-lived server-side candidate state bound to the original station cookie stores a keyed phone digest and a unique test-family candidate ID, not the raw phone. A submitted child must match current guardian phone, exclusive membership, current explicit guardian_checkin grant and no current restriction. Missing, ambiguous, restricted and non-matching records produce the same failure. No sibling roster, child IDs, care, custody data, attendance, print, profile edits or identity grants are returned. The confirmation is only a test of the supplied details and permission gates, not authentication of the person holding the browser. Do not use this knowledge check alone to authorize production check-in or disclose other children. Repeated confirmations are independent and not accumulated as a selection. First visit is a placeholder until reusable guest registration is implemented.
+
+Live validation: scan a fresh QR, submit the existing test-family number, enter the guardian and one eligible child's exact details, expect confirmation. Incorrect date/name and an unmatched phone must not confirm. No attendance or labels. Before production completion decide a suitable check-in-only credential (such as a family PIN created during registration or verified device), without mandatory app/account/SMS. Existing transient limits are not atomic; harden for real family records. The intended first-time and returning workflows remain self-service; volunteer assistance is reserved for exceptions.
+
