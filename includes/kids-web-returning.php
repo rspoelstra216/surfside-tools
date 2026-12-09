@@ -36,7 +36,7 @@ function surfside_kids_web_returning_fields($raw) {
 }
 
 /** Confirm one unambiguous guardian with at least one eligible child.
- * The phone and surname must belong to the same guardian. Resolve identity
+ * Match the guardian's surname or a child's surname in that household. Resolve identity
  * ambiguity BEFORE checking child permissions; never select a guardian merely
  * because one of two people sharing the details has a grant. This preview
  * returns a boolean only, not identity, roster or attendance authority.
@@ -50,8 +50,10 @@ function surfside_kids_web_returning_match($state,$fields) {
         FROM {$t['families']} f
         INNER JOIN {$t['family_guardians']} fg ON fg.family_id=f.id
         INNER JOIN {$t['guardians']} g ON g.id=fg.guardian_id
-        WHERE f.id=%s AND f.is_test=1 AND g.last_name=%s
-        ORDER BY g.id LIMIT 101",$family,$fields['guardian_last']),ARRAY_A);
+        WHERE f.id=%s AND f.is_test=1 AND (g.last_name=%s OR EXISTS (
+            SELECT 1 FROM {$t['family_children']} fm INNER JOIN {$t['children']} child ON child.id=fm.child_id
+            WHERE fm.family_id=f.id AND child.last_name=%s))
+        ORDER BY g.id LIMIT 101",$family,$fields['guardian_last'],$fields['guardian_last']),ARRAY_A);
     if ($wpdb->last_error || !is_array($rows) || count($rows)>100) return null;
     $matched=array();
     foreach ($rows as $row) {
@@ -75,7 +77,7 @@ function surfside_kids_web_returning_match($state,$fields) {
         INNER JOIN {$t['children']} c ON c.id=fc.child_id
         INNER JOIN {$t['safety_events']} e ON e.family_id=f.id AND e.child_id=c.id
             AND e.subject_id=g.id AND e.kind='guardian_checkin' AND e.state='granted'
-        WHERE f.id=%s AND f.is_test=1 AND g.id=%s AND g.last_name=%s
+        WHERE f.id=%s AND f.is_test=1 AND g.id=%s AND (g.last_name=%s OR c.last_name=%s)
             AND $clean IN (%s,%s,%s)
             AND NOT EXISTS (SELECT 1 FROM {$t['family_guardians']} og WHERE og.guardian_id=g.id AND og.family_id<>f.id)
             AND NOT EXISTS (SELECT 1 FROM {$t['family_children']} oc WHERE oc.child_id=c.id AND oc.family_id<>f.id)
@@ -83,7 +85,7 @@ function surfside_kids_web_returning_match($state,$fields) {
             AND NOT EXISTS (SELECT 1 FROM {$t['safety_events']} x WHERE x.family_id=f.id AND x.child_id=c.id AND x.subject_id=g.id
                 AND x.kind='restriction' AND x.state IN ('active','removal_requested')
                 AND NOT EXISTS (SELECT 1 FROM {$t['safety_events']} y WHERE y.family_id=x.family_id AND y.child_id=x.child_id AND y.subject_id=x.subject_id AND y.kind=x.kind AND y.revision>x.revision))
-        LIMIT 1",$family,$matched[0],$fields['guardian_last'],$phone,'1'.$phone,'+1'.$phone),ARRAY_A);
+        LIMIT 1",$family,$matched[0],$fields['guardian_last'],$fields['guardian_last'],$phone,'1'.$phone,'+1'.$phone),ARRAY_A);
     if ($wpdb->last_error || !is_array($eligible)) return null;
     return count($eligible)===1;
 }
