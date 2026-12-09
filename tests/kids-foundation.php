@@ -3051,6 +3051,119 @@ expect(is_wp_error(surfside_kids_record_web_test_attendance($cookie,$session,$on
 unset($fixture_home_origin);
 echo "Browser attendance and automatic print intent checks passed.\n";
 
+// Guest registration creates only new test records, then continues into check-in.
+function surfside_tools_public_api_rate_limit($bucket,$limit,$window) { return true; }
+class KidsGuestFixture extends KidsWebCompletionFixture {
+    public $guest_lock=null;
+    public function get_var($query) {
+        if (is_array($query) && $query[0]==='SELECT GET_LOCK(%s,%d)') {
+            $this->guest_lock=$query[1][0]; return '1';
+        }
+        if (is_array($query) && $query[0]==='SELECT IS_USED_LOCK(%s)=CONNECTION_ID()')
+            return $this->guest_lock===$query[1][0]?'1':'0';
+        if (is_array($query) && $query[0]==='SELECT RELEASE_LOCK(%s)') {
+            $this->guest_lock=null; return '1';
+        }
+        return parent::get_var($query);
+    }
+    public function get_col($query,$index=0) {
+        if (is_array($query) && str_starts_with($query[0],'SELECT DISTINCT f.id')) {
+            $found=array();
+            foreach ($this->rows['fixture_surfside_kids_family_guardians'] ?? array() as $m)
+                foreach ($this->rows['fixture_surfside_kids_guardians'] ?? array() as $g)
+                    if ($g['id']===$m['guardian_id'] && in_array(surfside_kids_web_phone_normalize($g['phone']),$query[1],true))
+                        $found[]=$m['family_id'];
+            return array_slice(array_values(array_unique($found)),0,2);
+        }
+        if (is_array($query) && str_starts_with($query[0],'SELECT child_id FROM fixture_surfside_kids_attendance')) {
+            return array_column(array_filter($this->rows['fixture_surfside_kids_attendance'] ?? array(),static function($r)use($query){
+                return $r['session_id']===$query[1][0] && $r['family_id']===$query[1][1];
+            }),'child_id');
+        }
+        return parent::get_col($query,$index);
+    }
+    public function get_results($query,$mode) {
+        if ($query==='SELECT id FROM fixture_surfside_kids_groups WHERE enabled=1 ORDER BY id LIMIT 101 FOR UPDATE')
+            return array(array('id'=>1),array('id'=>3));
+        if (is_string($query) && str_starts_with($query,'SELECT id,name FROM fixture_surfside_kids_groups'))
+            return array(array('id'=>1,'name'=>'Nursery'),array('id'=>3,'name'=>'Youth'));
+        if (is_array($query) && str_starts_with($query[0],'SELECT id,name,starts_at,opens_at,closes_at'))
+            return $this->rows['fixture_surfside_kids_sessions'] ?? array();
+        if (is_array($query) && str_starts_with($query[0],'SELECT c.id,c.first_name,c.last_name,c.preferred_name,c.preferred_group_id')) {
+            $out=array();
+            foreach ($this->rows['fixture_surfside_kids_family_children'] ?? array() as $m)
+                if ($m['family_id']===$query[1][0])
+                    foreach ($this->rows['fixture_surfside_kids_children'] ?? array() as $c)
+                        if ($c['id']===$m['child_id']) $out[]=$c;
+            return $out;
+        }
+        return parent::get_results($query,$mode);
+    }
+}
+$fixture_home_origin='https://surfsidefellowship.org';
+$wpdb=new KidsGuestFixture();
+$session=str_repeat('6',32);
+$wpdb->rows['fixture_surfside_kids_sessions']=array(array('id'=>$session,'name'=>'Guest test','state'=>'open',
+    'starts_at'=>gmdate('Y-m-d H:i:s'),'opens_at'=>gmdate('Y-m-d H:i:s',time()-3600),
+    'closes_at'=>gmdate('Y-m-d H:i:s',time()+3600),'group_ids'=>'[1,3]'));
+$wpdb->station_rows[1]=array('id'=>1,'slug'=>'test-one','name'=>'Test station','location'=>'Lobby','enabled'=>1,'mode'=>'qr_only','printer_id'=>1);
+$wpdb->printer_rows[1]=array('id'=>1,'slug'=>'kids-printer-1','profile'=>'ql820nwbc-dk1234','enabled'=>1);
+$role='kids-manager'; $logged_in=true; $ssl=true;
+expect(surfside_kids_station_pair(1,str_repeat('d',64)),'station_paired','guest station paired');
+$now=time(); $phone='3215550149'; $origin='https://surfsidefellowship.org';
+$scan=surfside_kids_station_scan_token(1,$wpdb->station_credentials[1]['generation'],$now);
+$cookie=surfside_kids_web_issue($scan,$now);
+$csrf=surfside_kids_web_phone_csrf($cookie);
+$child=array('first_name'=>'Sample','last_name'=>'Guest','birth_date'=>'2020-01-01','preferred_group_id'=>'1',
+    'relationship'=>'Mother','allergy_status'=>'reported','allergies'=>'Synthetic allergy');
+$guest=array('surfside_kids_web_csrf'=>$csrf,'guest_proof'=>surfside_kids_web_guest_proof($cookie,$phone),
+    'confirm_authority'=>'1','guardian'=>array('first_name'=>'Test','last_name'=>'Guest','email'=>''),
+    'children'=>array($child,array_replace($child,array('first_name'=>'Sibling','allergy_status'=>'none_reported','allergies'=>'')),array()));
+$before=$wpdb->rows;
+expect(surfside_kids_web_guest_submit($cookie,$guest,$origin,'same-origin')['status'],409,'guest needs unmatched phone lookup');
+expect(surfside_kids_web_returning_begin($cookie,$phone,array(str_repeat('a',32),str_repeat('b',32)),$now+900,$now),true,'ambiguous lookup recorded');
+expect(surfside_kids_web_guest_submit($cookie,$guest,$origin,'same-origin')['status'],409,'ambiguous lookup cannot register');
+expect(surfside_kids_web_returning_begin($cookie,$phone,array(),$now+900,$now),true,'unmatched phone retained');
+$state=surfside_kids_web_returning_state($cookie,$now);
+expect(surfside_kids_web_guest_phone($state),$phone,'phone retained only for new guest');
+$bad=$guest; $bad['guest_proof']='bad';
+expect(surfside_kids_web_guest_submit($cookie,$bad,$origin,'same-origin')['status'],409,'stale form denied');
+$bad=$guest; $bad['confirm_authority']='0';
+expect(surfside_kids_web_guest_fields($bad,$phone),null,'authority attestation required');
+$bad=$guest; $bad['children'][0]['birth_date']='2020-02-30';
+expect(surfside_kids_web_guest_fields($bad,$phone),null,'invalid birthday denied');
+$bad=$guest; $bad['children'][0]['allergies']='';
+expect(surfside_kids_web_guest_fields($bad,$phone),null,'reported allergy requires detail');
+$data=surfside_kids_web_guest_fields($guest,$phone);
+expect(count($data['children']),2,'blank optional child ignored');
+expect($data['guardian']['phone'],$phone,'server lookup number used');
+$wpdb->fail_table='fixture_surfside_kids_child_care';
+expect(surfside_kids_web_guest_create($cookie,$state,$data)['status'],503,'care write failure rolls back family');
+expect($wpdb->rows,$before,'no partial registration');
+$wpdb->fail_table='';
+expect(surfside_kids_web_guest_submit($cookie,$guest,$origin,'same-origin')['status'],200,'guest registration and selection succeeds');
+expect(count($wpdb->rows['fixture_surfside_kids_families']),1,'one new household');
+expect(count($wpdb->rows['fixture_surfside_kids_children']),2,'two children saved');
+expect($wpdb->rows['fixture_surfside_kids_child_care'][0]['allergies'],'Synthetic allergy','allergy persisted');
+expect($wpdb->rows['fixture_surfside_kids_child_care'][1]['allergy_status'],'none_reported','explicit none preserved');
+expect(isset($wpdb->rows['fixture_surfside_kids_parent_accounts']),false,'no app identity fabricated');
+expect(isset($wpdb->rows['fixture_surfside_kids_pickup_events']),false,'no pickup grant issued');
+expect(isset($wpdb->rows['fixture_surfside_kids_attendance']),false,'registration alone does not check in');
+$state=surfside_kids_web_returning_state($cookie,time());
+expect(surfside_kids_web_guest_phone($state),null,'raw guest phone removed after registration');
+$before=$wpdb->rows;
+expect(surfside_kids_web_guest_submit($cookie,$guest,$origin,'same-origin')['status'],409,'repeated registration does not create family');
+expect($wpdb->rows,$before,'repeated submission unchanged');
+$children=array_column($wpdb->rows['fixture_surfside_kids_children'],'id');
+$select=array('surfside_kids_web_csrf'=>$csrf,'session_id'=>$session,'selected'=>$children,
+    'group'=>array_fill_keys($children,'1'));
+$reply=surfside_kids_web_selection_submit($cookie,$select,$origin,'same-origin',null,true);
+expect($reply['completed'],true,'guest uses existing final check-in');
+expect($wpdb->rows['fixture_surfside_kids_print_intents'][0]['label_count'],3,'two children and one guardian label');
+expect(surfside_kids_web_phone_candidates($phone),array($state['family']),'next visit finds registered family');
+unset($fixture_home_origin);
+echo "Guest registration and existing check-in integration checks passed.\n";
+
 // Health reporting is scoped, read-only and independent of dispatch.
 $health_printers=array(
     array('printer_id'=>'kids-printer-1','profile'=>'ql1110-dk1247','enabled'=>true),
