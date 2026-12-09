@@ -21,6 +21,9 @@ function surfside_kids_web_context($cookie,$now) {
 function surfside_kids_family_table_names() {
     return array('families'=>'fixture_families','family_guardians'=>'fixture_members','guardians'=>'fixture_guardians','family_children'=>'fixture_family_children','children'=>'fixture_children','safety_events'=>'fixture_safety');
 }
+function surfside_kids_table_names() {
+    return surfside_kids_family_table_names()+array('groups'=>'fixture_groups','sessions'=>'fixture_sessions','attendance'=>'fixture_attendance');
+}
 function surfside_tools_public_api_rate_limit($bucket,$limit,$window) { return !$GLOBALS['ip_limited']; }
 function is_wp_error($value) { return $value===false; }
 function get_transient($key) {
@@ -35,16 +38,33 @@ class PhoneFixtureDatabase {
     public $last_error='';
     public $rows=array();
     public $eligible=array();
+    public $children=array();
+    public $groups=array();
+    public $sessions=array();
+    public $recorded=array();
     public $reads=0;
     public $sql='';
     public $args=array();
     function prepare($sql,...$args) { $this->sql=$sql; $this->args=$args; return $sql; }
-    function get_col($sql) { $this->reads++; return $this->rows; }
-    function get_results($sql,$mode) { $this->reads++; return strpos($sql,'SELECT c.id')!==false ? $this->eligible : $this->rows; }
+    function get_col($sql) {
+        $this->reads++;
+        return strpos($sql,'SELECT child_id FROM fixture_attendance')!==false ? $this->recorded : $this->rows;
+    }
+    function get_results($sql,$mode) {
+        $this->reads++;
+        if (strpos($sql,'SELECT c.id,c.first_name')!==false) return $this->children;
+        if (strpos($sql,'SELECT c.id')!==false) return $this->eligible;
+        if (strpos($sql,'FROM fixture_groups')!==false) return $this->groups;
+        if (strpos($sql,'FROM fixture_sessions')!==false) return $this->sessions;
+        return $this->rows;
+    }
 }
 $wpdb=new PhoneFixtureDatabase();
 require __DIR__.'/../includes/kids-web-phone.php';
 require __DIR__.'/../includes/kids-web-returning.php';
+require __DIR__.'/../includes/kids-web-selection.php';
+require __DIR__.'/../includes/kids-attendance.php';
+require __DIR__.'/../includes/kids-sessions.php';
 function expect($actual,$expected,$message) {
     if ($actual!==$expected) throw new RuntimeException($message.': '.var_export($actual,true));
 }
@@ -146,4 +166,45 @@ foreach (array('10','11','-1','1e0','01','1.0',array(),true) as $stored) {
     $transients[$key]=$stored;
     expect(surfside_kids_web_phone_rate_limit('valid-session',1900,1000),false,'exhausted or malformed counter denied');
 }
+$transients=array();
+$wpdb->rows=array($family);
+expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1000),array('status'=>200,'next'=>'returning'),'selection begins with phone');
+$child1=str_repeat('d',32); $child2=str_repeat('f',32); $session=str_repeat('1',32);
+$wpdb->rows=array(array('id'=>$guardian,'phone'=>'3215550123'));
+$wpdb->eligible=array(array('id'=>$child1));
+$wpdb->children=array(
+    array('id'=>$child1,'first_name'=>'First','last_name'=>'Test','preferred_name'=>'','preferred_group_id'=>2),
+    array('id'=>$child2,'first_name'=>'Second','last_name'=>'Test','preferred_name'=>'Nickname','preferred_group_id'=>9));
+$wpdb->groups=array(array('id'=>2,'name'=>'Nursery'),array('id'=>3,'name'=>'Kids'));
+$wpdb->sessions=array(
+    array('id'=>$session,'name'=>'Test service','starts_at'=>gmdate('Y-m-d H:i:s',1000),'opens_at'=>gmdate('Y-m-d H:i:s',900),'closes_at'=>gmdate('Y-m-d H:i:s',1500),'state'=>'open','group_ids'=>'[2,3]'),
+    array('id'=>str_repeat('2',32),'name'=>'Future','starts_at'=>gmdate('Y-m-d H:i:s',1600),'opens_at'=>gmdate('Y-m-d H:i:s',1500),'closes_at'=>gmdate('Y-m-d H:i:s',1800),'state'=>'scheduled','group_ids'=>'[2]'));
+$select=array('step'=>'selection','surfside_kids_web_csrf'=>$details['surfside_kids_web_csrf'],
+    'session_id'=>$session,'selected'=>array($child1),'group'=>array($child1=>'3'));
+expect(surfside_kids_web_selection_submit('valid-session',$select,$origin,'same-origin',1000),array('status'=>409),'surname required before selection');
+$reply=surfside_kids_web_returning_submit('valid-session',$details,$origin,'same-origin',1000,true);
+expect($reply['status'],200,'returning options available');
+expect(count($reply['options']),1,'only open sessions offered');
+expect($reply['options'][0]['children'][0]['group'],'2','saved ministry selected');
+expect($reply['options'][0]['children'][1]['group'],'','unavailable ministry not selected');
+expect($reply['options'][0]['children'][1]['name'],'Nickname Test','preferred name used');
+expect(surfside_kids_web_selection_submit('valid-session',$select,$origin,'same-origin',1000)['prepared'],true,'ministry override valid');
+$bad=$select; $bad['selected']=array($child1,$child1);
+expect(surfside_kids_web_selection_validate($reply['options'],$bad),false,'duplicate selection denied');
+$bad=$select; $bad['selected']=array(str_repeat('9',32));
+expect(surfside_kids_web_selection_validate($reply['options'],$bad),false,'foreign child denied');
+$bad=$select; $bad['group'][$child1]='9';
+expect(surfside_kids_web_selection_validate($reply['options'],$bad),false,'unavailable group denied');
+$bad=$select; $bad['group'][$child1]=array('3');
+expect(surfside_kids_web_selection_validate($reply['options'],$bad),false,'malformed ministry denied');
+$bad=$select; $bad['session_id']=str_repeat('2',32);
+expect(surfside_kids_web_selection_validate($reply['options'],$bad),false,'future session denied');
+$wpdb->recorded=array($child1);
+expect(surfside_kids_web_selection_submit('valid-session',$select,$origin,'same-origin',1000)['prepared'],false,'already recorded selection denied');
+$wpdb->recorded=array();
+$wpdb->eligible=array();
+expect(surfside_kids_web_selection_submit('valid-session',$select,$origin,'same-origin',1000),array('status'=>409),'revoked check-in eligibility rechecked');
+$wpdb->eligible=array(array('id'=>$child1));
+expect(surfside_kids_web_selection_submit('valid-session',$select,$origin,'same-origin',1600)['prepared'],false,'expired event cannot prepare');
+expect(surfside_kids_web_selection_submit('valid-session',$select,$origin,'same-origin',1900),array('status'=>401),'expired station cannot prepare');
 echo "Web phone lookup checks passed.\n";

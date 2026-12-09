@@ -7,6 +7,7 @@ const SURFSIDE_KIDS_WEB_COOKIE = '__Host-surfside_kids_checkin';
 const SURFSIDE_KIDS_WEB_TTL = 900;
 require_once __DIR__ . '/kids-web-phone.php';
 require_once __DIR__ . '/kids-web-returning.php';
+require_once __DIR__ . '/kids-web-selection.php';
 
 /** Only switch the display to universal QR on the origin supported by the app. */
 function surfside_kids_web_qr_enabled() {
@@ -94,6 +95,7 @@ function surfside_kids_web_entry_document() {
     $context=null;
     $lookup=null;
     $returning=null;
+    $selection=null;
     $cookie=$_COOKIE[SURFSIDE_KIDS_WEB_COOKIE] ?? null;
     $method=$_SERVER['REQUEST_METHOD'] ?? '';
     $value=$_GET['surfside_kids_checkin'];
@@ -118,12 +120,17 @@ function surfside_kids_web_entry_document() {
         $context=surfside_kids_web_context($cookie);
         status_header($context?200:401);
         $message=$context?'Enter your phone number to get started.':'Your check-in session has expired or is unavailable. Scan the current station code to begin.';
+        if ($context && $method==='GET') delete_transient(surfside_kids_web_returning_key($cookie));
         if ($context && $method==='POST') {
             $length=(int)($_SERVER['CONTENT_LENGTH'] ?? 0);
-            $raw=$length<=2048?wp_unslash($_POST):array();
-            if (($raw['step'] ?? '')==='returning') {
-                $returning=surfside_kids_web_returning_submit($cookie,$raw,$_SERVER['HTTP_ORIGIN'] ?? '',
+            $raw=$length<=16384?wp_unslash($_POST):array();
+            if (($raw['step'] ?? '')==='selection') {
+                $selection=surfside_kids_web_selection_submit($cookie,$raw,$_SERVER['HTTP_ORIGIN'] ?? '',
                     $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '');
+                $lookup=$selection;
+            } elseif (($raw['step'] ?? '')==='returning' && $length<=2048) {
+                $returning=surfside_kids_web_returning_submit($cookie,$raw,$_SERVER['HTTP_ORIGIN'] ?? '',
+                    $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '',null,true);
                 $lookup=$returning;
             } else {
                 $lookup=$length>1024?array('status'=>400):surfside_kids_web_phone_submit(
@@ -141,22 +148,26 @@ function surfside_kids_web_entry_document() {
             );
             $message=$messages[$lookup['status']];
             if (!$returning && ($lookup['next'] ?? '')==='guest') {
-                $message="Welcome to Surfside, we're glad you're here. Please take a few moments to tell us about your children.";
+                $message="We're glad you're here. Please take a few moments to tell us about your children.";
             } elseif (!$returning && ($lookup['next'] ?? '')==='ambiguous') {
                 $message='This number is associated with more than one family. Please try another guardian phone number or ask a volunteer for assistance.';
             }
             if ($returning && $returning['status']===200) {
-                $message=$returning['confirmed']?'Family confirmed. You are ready for child selection once it is enabled.':'We could not confirm your family. Check your last name and phone number and try again.';
+                $message=$returning['confirmed']?'Select the children you are checking in and confirm their ministries.':'We could not confirm your family. Check your last name and phone number and try again.';
             } elseif ($returning && $returning['status']===400) {
                 $message='Please enter your last name.';
+            }
+            if ($selection && $selection['status']===200) {
+                $message=$selection['prepared']?'Selection confirmed. Final check-in and label printing will be available in the next step.':'Select at least one available child and a ministry for each. Please review your selections.';
             }
             if (isset($lookup['reference'])) $message.=' (Reference: '.$lookup['reference'].')';
             if (in_array($lookup['status'],array(401,403,429),true)) $context=null;
         }
     }
-    $next=$context && ($lookup['status'] ?? null)===200 && !$returning;
+    $next=$context && ($lookup['status'] ?? null)===200 && !$returning && !$selection;
     $show_guest=$next && ($lookup['next'] ?? '')==='guest';
     $show_returning=$context && (($next && ($lookup['next'] ?? '')==='returning') || ($returning && in_array($returning['status'],array(200,400),true)));
+    $show_selection=$context && (isset($returning['options']) || isset($selection['options']));
     $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
     ?>
 <!doctype html>
@@ -172,14 +183,17 @@ function surfside_kids_web_entry_document() {
 <main>
     <header><p class="eyebrow">SURFSIDE KIDS</p><h1>Kids Check In</h1></header>
     <section id="station-setup">
-        <h2><?php echo esc_html(!$context?'Check-in unavailable':($show_guest?'Welcome to Surfside':($show_returning?'Confirm your family':'Get started'))); ?></h2>
+        <h2><?php echo esc_html(!$context?'Check-in unavailable':($show_selection?'Select children':($show_guest?'Welcome to Surfside':($show_returning?'Confirm your family':'Get started')))); ?></h2>
         <p><?php echo esc_html($message); ?></p>
         <?php if ($context): ?>
             <p><strong><?php echo esc_html($context['station']['name']); ?></strong></p>
             <?php if (isset($lookup['preview_match'])) : ?>
                 <p class="preview"><?php echo esc_html(array('matched'=>'Admin preview: one matching test family.','none'=>'Admin preview: no matching test family.','ambiguous'=>'Admin preview: more than one matching test family.')[$lookup['preview_match']]); ?></p>
             <?php endif; ?>
-            <?php if ($show_guest) : ?>
+            <?php if ($show_selection) : ?>
+                <?php if (empty($selection['prepared'])) surfside_kids_web_selection_form($lookup['options'],$cookie); ?>
+                <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Start over</a></p>
+            <?php elseif ($show_guest) : ?>
                 <p class="preview">First-visit registration preview — the registration form is not available yet.</p>
                 <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Use a different phone number</a></p>
             <?php elseif (!$show_returning) : ?>
@@ -203,7 +217,7 @@ function surfside_kids_web_entry_document() {
                 <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Start over</a></p>
             <?php endif; ?>
             <p class="preview">Development preview — test families only.</p>
-            <p>Registration, child selection and final check-in are not enabled yet. No attendance has been recorded and no labels have been printed.</p>
+            <p>Guest registration and final check-in are not enabled yet. No attendance has been recorded and no labels have been printed.</p>
         <?php elseif (in_array($lookup['reference'] ?? '',array('W04A','W04B'),true)): ?>
             <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Reload phone entry</a></p>
         <?php endif; ?>
