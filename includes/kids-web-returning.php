@@ -17,6 +17,9 @@ function surfside_kids_web_returning_begin($cookie,$phone,$ids,$expires,$now) {
     $key=surfside_kids_web_returning_key($cookie);
     $state=array('family'=>$family,'phone_hash'=>surfside_kids_web_returning_phone_hash($phone),
         'expires'=>$expires);
+    // Only an unmatched lookup can start registration. Keep the normalized
+    // phone in this short-lived server-side state so guests never retype it.
+    if (count($ids)===0) $state['guest_phone']=$phone;
     // WordPress returns false for unchanged transient values. A repeated
     // lookup of the same phone within the same station session is valid.
     if (get_transient($key)===$state) return true;
