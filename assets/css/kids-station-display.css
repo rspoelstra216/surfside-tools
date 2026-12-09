@@ -34,3 +34,15 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
 .kids-web-ministry { font-size: .9rem; }
 .kids-web-ministry select { width: 100%; min-height: 44px; border: 1px solid #8d9fab; border-radius: .6rem; padding: .5rem; font: inherit; background: white; color: #17212b; }
 .kids-web-ministry select:focus-visible { outline: 3px solid #0f4f75; outline-offset: 3px; }
+
+/* Browser-only layout. Native checkboxes must not inherit full-width input styling. */
+.kids-web-checkin #station-setup { padding: clamp(1rem, 4vw, 1.5rem); }
+.kids-web-checkin .kids-web-selection { gap: .5rem; }
+.kids-web-checkin .kids-web-child { grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; border: 0; border-bottom: 1px solid #dce6eb; border-radius: 0; padding: .55rem 0; gap: .6rem; }
+.kids-web-checkin .kids-web-child-toggle { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+.kids-web-checkin .kids-web-child-toggle input[type="checkbox"] { appearance: auto; width: 1.25rem; height: 1.25rem; min-height: 0; padding: 0; margin: 0; border: 0; flex: 0 0 1.25rem; }
+.kids-web-checkin .kids-web-child-toggle span { overflow-wrap: anywhere; }
+.kids-web-checkin .kids-web-ministry { min-width: 0; gap: .2rem; }
+.kids-web-checkin .kids-web-ministry select { min-width: 0; font-size: 1rem; }
+.kids-web-checkin .kids-web-child > p { grid-column: 1 / -1; margin: .3rem 0; }
+@media (max-width: 360px) { .kids-web-checkin .kids-web-child { grid-template-columns: 1fr; gap: .1rem; } }

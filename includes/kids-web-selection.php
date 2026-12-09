@@ -1,5 +1,5 @@
 <?php
-/** Test-only child and ministry selection. Never write attendance or print jobs. */
+/** Test-only browser selection and completion through shared attendance transaction. */
 if (!defined('ABSPATH')) { exit; }
 
 function surfside_kids_web_selection_options($state,$fields,$guardian,$now) {
@@ -63,7 +63,8 @@ function surfside_kids_web_selection_options($state,$fields,$guardian,$now) {
 }
 
 /** Only accept selected children with available groups in the current session. */
-function surfside_kids_web_selection_validate($options,$raw) {
+function surfside_kids_web_selection_validate($options,$raw,$allow_recorded=false,&$validated=null) {
+    $validated=null;
     if (!surfside_kids_family_id_valid($raw['session_id'] ?? null) ||
         !is_array($raw['selected'] ?? null) || !is_array($raw['group'] ?? null) ||
         count($raw['group'])>100) return false;
@@ -73,14 +74,16 @@ function surfside_kids_web_selection_validate($options,$raw) {
     $rows=array_column($session['children'],null,'id');
     $selection=array();
     foreach ($raw['selected'] as $id) {
-        if (!surfside_kids_family_id_valid($id) || !isset($rows[$id]) || $rows[$id]['recorded'] ||
+        if (!surfside_kids_family_id_valid($id) || !isset($rows[$id]) || (!$allow_recorded && $rows[$id]['recorded']) ||
             !is_string($raw['group'][$id] ?? null) || !isset($session['groups'][$raw['group'][$id]])) return false;
         $selection[]=array('child_id'=>$id,'group_id'=>$raw['group'][$id]);
     }
-    return surfside_kids_attendance_selection($selection)!==null;
+    if (surfside_kids_attendance_selection($selection)===null) return false;
+    $validated=$selection;
+    return true;
 }
 
-function surfside_kids_web_selection_submit($cookie,$raw,$origin,$fetch_site,$now=null) {
+function surfside_kids_web_selection_submit($cookie,$raw,$origin,$fetch_site,$now=null,$complete=false) {
     $now=$now ?? time();
     if (!surfside_kids_web_qr_enabled() ||
         !in_array($origin,array('https://surfsidefellowship.org','','null'),true) ||
@@ -99,8 +102,17 @@ function surfside_kids_web_selection_submit($cookie,$raw,$origin,$fetch_site,$no
     if (!$match || $guardian['id']!==$state['confirmed_guardian']) return array('status'=>409);
     $options=surfside_kids_web_selection_options($state,$fields,$guardian,$now);
     if ($options===null) return array('status'=>503);
-    return array('status'=>200,'confirmed'=>true,'options'=>$options,
-        'prepared'=>surfside_kids_web_selection_validate($options,$raw));
+    $valid=surfside_kids_web_selection_validate($options,$raw,$complete,$validated);
+    if (!$complete || !$valid) return array('status'=>200,'confirmed'=>true,'options'=>$options,'prepared'=>$valid);
+    // Repeated submissions are resolved in the shared transaction. No separate
+    // label enqueue and no second parent action; existing attendance is idempotent.
+    $receipt=surfside_kids_record_web_test_attendance($cookie,$raw['session_id'],$validated);
+    if (is_wp_error($receipt)) {
+        $data=$receipt->get_error_data();
+        $status=(int)($data['status'] ?? 503);
+        return array('status'=>in_array($status,array(400,403,409,503),true)?$status:503);
+    }
+    return array('status'=>200,'completed'=>true,'new_count'=>$receipt['new_count']);
 }
 
 function surfside_kids_web_selection_form($options,$cookie) {
@@ -134,7 +146,7 @@ function surfside_kids_web_selection_form($options,$cookie) {
                     <?php endif; ?>
                 </div>
             <?php endforeach; ?>
-            <?php if ($available) : ?><button type="submit">Continue</button>
+            <?php if ($available) : ?><button type="submit">Check In</button>
             <?php else : ?><p>No children are available for check-in in this session.</p><?php endif; ?>
         </form>
     <?php endforeach;
