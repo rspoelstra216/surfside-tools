@@ -45,12 +45,20 @@ function surfside_kids_web_context($cookie,$now=null) {
     return array('station'=>$station,'expires_at'=>$expires);
 }
 
+/** The scan URL contains a credential; the clean form URL does not.
+ * no-referrer also suppresses Origin on browser form POSTs, so use
+ * same-origin only after the scan token has been removed.
+ */
+function surfside_kids_web_referrer_policy($value) {
+    return $value==='1' ? 'same-origin' : 'no-referrer';
+}
+
 function surfside_kids_web_entry_document() {
     if (!isset($_GET['surfside_kids_checkin'])) return;
     // This early exit is strictly scoped to the explicit entry parameter.
     nocache_headers();
     header('Cache-Control: private, no-store, max-age=0',true);
-    header('Referrer-Policy: no-referrer');
+    header('Referrer-Policy: '.surfside_kids_web_referrer_policy($_GET['surfside_kids_checkin']),true);
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
     header("Content-Security-Policy: default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
