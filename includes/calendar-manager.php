@@ -140,7 +140,8 @@ function surfside_tools_calendar_event_occurrences($event, $range_start, $range_
     $until = !empty($event['recurrence_end_date']) ? new DateTimeImmutable($event['recurrence_end_date']) : $to;
     if ($until > $to) { $until = $to; }
     if ($start > $until) { return $out; }
-    $exceptions = array_fill_keys((array) ($event['recurrence_exceptions'] ?? array()), true);
+    $service_exceptions = function_exists('surfside_tools_calendar_service_exception_dates') ? surfside_tools_calendar_service_exception_dates($event) : array();
+    $exceptions = array_fill_keys(array_merge((array) ($event['recurrence_exceptions'] ?? array()), $service_exceptions), true);
     $add = function($date) use (&$out, $event, $from, $until, $exceptions) {
         $occurrence_date = $date->format('Y-m-d');
         if (isset($exceptions[$occurrence_date])) {

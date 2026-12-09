@@ -93,6 +93,34 @@ function surfside_tools_site_information_sanitize_url($value) {
     return esc_url_raw($value);
 }
 
+/** Validate date-only exceptions against the service's ISO weekday. */
+function surfside_tools_service_exception_dates($dates, $weekday) {
+    $valid = array();
+    foreach ((array) $dates as $date) {
+        if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) {
+            continue;
+        }
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($parsed && $parsed->format('Y-m-d') === $date && (int) $parsed->format('N') === (int) $weekday) {
+            $valid[$date] = $date;
+        }
+    }
+    sort($valid, SORT_STRING);
+    return $valid;
+}
+
+function surfside_tools_service_is_canceled($service, $date) {
+    return in_array($date, (array) ($service['canceled_dates'] ?? array()), true);
+}
+
+/** Dates are church-local calendar dates, not UTC instants. */
+function surfside_tools_service_upcoming_cancellations($service, $today = null) {
+    $today = $today ?? current_datetime()->format('Y-m-d');
+    return array_values(array_filter((array) ($service['canceled_dates'] ?? array()), static function ($date) use ($today) {
+        return $date >= $today;
+    }));
+}
+
 function surfside_tools_site_information_sanitize($value) {
     $defaults = surfside_tools_site_information_defaults();
     $value = is_array($value) ? $value : array();
@@ -192,6 +220,7 @@ function surfside_tools_site_information_sanitize($value) {
             'day' => $weekday_names[$weekday],
             'label' => sanitize_text_field($service['label'] ?? 'Worship Service'),
             'time' => $time,
+            'canceled_dates' => surfside_tools_service_exception_dates($service['canceled_dates'] ?? array(), $weekday),
             'livestream' => array_key_exists('livestream', $service)
                 ? !empty($service['livestream'])
                 : sanitize_key($service['key'] ?? '') === 'sunday',
@@ -418,6 +447,7 @@ function surfside_tools_site_information_services() {
             'time' => surfside_tools_site_information_format_time($time),
             'time_24' => $time,
             'livestream' => !empty($service['livestream']),
+            'canceled_dates' => (array) ($service['canceled_dates'] ?? array()),
         );
     }
 
@@ -432,15 +462,33 @@ function surfside_tools_site_information_services() {
 /**
  * Return the first service on each ISO weekday for legacy service-aware features.
  */
-function surfside_tools_site_information_service_schedule() {
+function surfside_tools_site_information_service_schedule($date = null) {
     $schedule = array();
 
     foreach (surfside_tools_site_information_services() as $service) {
         $weekday = (int) $service['weekday'];
-        if (!isset($schedule[$weekday])) {
+        if (!isset($schedule[$weekday]) && ($date === null || !surfside_tools_service_is_canceled($service, $date))) {
             $schedule[$weekday] = $service;
         }
     }
 
     return apply_filters('surfside_tools_site_information_service_schedule', $schedule);
+}
+
+/** Match only a recurring calendar copy of a configured service, not special services. */
+function surfside_tools_calendar_service_exception_dates($event) {
+    if (($event['recurrence_type'] ?? '') !== 'weekly' || !empty($event['all_day'])) {
+        return array();
+    }
+    $title = strtolower(trim((string) ($event['title'] ?? '')));
+    $time = (string) ($event['start_time'] ?? '');
+    $dates = array();
+    foreach (surfside_tools_site_information_services() as $service) {
+        $day = strtolower($service['day']);
+        $labels = array(strtolower(trim($service['label'])), $day . ' worship', $day . ' service', $day . ' worship service');
+        if ($time === $service['time_24'] && in_array($title, $labels, true)) {
+            $dates = array_merge($dates, $service['canceled_dates']);
+        }
+    }
+    return array_values(array_unique($dates));
 }

@@ -52,6 +52,9 @@ function surfside_tools_weekend_services_shortcode($attributes = array()) {
                 <article class="surfside-weekend__service">
                     <p class="surfside-weekend__day"><?php echo esc_html($service['day'] ?? ''); ?></p>
                     <p class="surfside-weekend__time"><?php echo esc_html($service['time'] ?? ''); ?></p>
+                    <?php foreach (surfside_tools_service_upcoming_cancellations($service) as $date) : ?>
+                        <p class="surfside-weekend__detail"><strong>No service <?php echo esc_html(date('F j, Y', strtotime($date . ' 12:00:00'))); ?></strong></p>
+                    <?php endforeach; ?>
                     <?php if (!empty($service['label'])) : ?>
                         <p class="surfside-weekend__detail"><?php echo esc_html($service['label']); ?></p>
                     <?php endif; ?>

@@ -36,6 +36,10 @@ function surfside_tools_watch_live_next_service() {
             $candidate = $candidate->modify('+7 days');
         }
 
+        while (surfside_tools_service_is_canceled($service, $candidate->format('Y-m-d'))) {
+            $candidate = $candidate->modify('+7 days');
+        }
+
         if ($next === null || $candidate < $next['date']) {
             $next = array(
                 'date' => $candidate,
