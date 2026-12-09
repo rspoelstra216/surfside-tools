@@ -90,12 +90,13 @@ function surfside_kids_web_selection_submit($cookie,$raw,$origin,$fetch_site,$no
     if (!is_array($raw) || !is_string($raw['surfside_kids_web_csrf'] ?? null) ||
         !hash_equals(surfside_kids_web_phone_csrf($cookie),$raw['surfside_kids_web_csrf'])) return array('status'=>403);
     $state=surfside_kids_web_returning_state($cookie,$now);
-    if (!$state || !is_string($state['confirmed_surname'] ?? null)) return array('status'=>409);
+    if (!$state || !is_string($state['confirmed_surname'] ?? null) ||
+        !surfside_kids_family_id_valid($state['confirmed_guardian'] ?? null)) return array('status'=>409);
     if (!surfside_kids_web_phone_rate_limit($cookie,$context['expires_at'],$now)) return array('status'=>429);
     $fields=array('guardian_last'=>$state['confirmed_surname']);
     $match=surfside_kids_web_returning_match($state,$fields,$guardian);
     if ($match===null) return array('status'=>503);
-    if (!$match) return array('status'=>409);
+    if (!$match || $guardian['id']!==$state['confirmed_guardian']) return array('status'=>409);
     $options=surfside_kids_web_selection_options($state,$fields,$guardian,$now);
     if ($options===null) return array('status'=>503);
     return array('status'=>200,'confirmed'=>true,'options'=>$options,
