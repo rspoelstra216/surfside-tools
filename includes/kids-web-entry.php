@@ -117,7 +117,7 @@ function surfside_kids_web_entry_document() {
     } else {
         $context=surfside_kids_web_context($cookie);
         status_header($context?200:401);
-        $message=$context?'Enter the phone number you use for your family.':'Your check-in session has expired or is unavailable. Scan the current station code to begin.';
+        $message=$context?'Enter your phone number to get started.':'Your check-in session has expired or is unavailable. Scan the current station code to begin.';
         if ($context && $method==='POST') {
             $length=(int)($_SERVER['CONTENT_LENGTH'] ?? 0);
             $raw=$length<=2048?wp_unslash($_POST):array();
@@ -131,7 +131,7 @@ function surfside_kids_web_entry_document() {
             }
             status_header($lookup['status']);
             $messages=array(
-                200=>'Choose how you would like to continue.',
+                200=>'Please confirm your last name.',
                 400=>'Enter a valid 10-digit US phone number.',
                 401=>'Your check-in session has expired. Scan the current station code to begin.',
                 403=>'This request is unavailable. Please scan the station code again.',
@@ -140,17 +140,23 @@ function surfside_kids_web_entry_document() {
                 503=>'Phone lookup is temporarily unavailable. Please ask a volunteer for assistance.',
             );
             $message=$messages[$lookup['status']];
+            if (!$returning && ($lookup['next'] ?? '')==='guest') {
+                $message="Welcome to Surfside, we're glad you're here. Please take a few moments to tell us about your children.";
+            } elseif (!$returning && ($lookup['next'] ?? '')==='ambiguous') {
+                $message='This number is associated with more than one family. Please try another guardian phone number or ask a volunteer for assistance.';
+            }
             if ($returning && $returning['status']===200) {
-                $message=$returning['confirmed']?'Child details confirmed. You can confirm another child below.':'We could not confirm those details. Please check your entries and try again.';
+                $message=$returning['confirmed']?'Family confirmed. You are ready for child selection once it is enabled.':'We could not confirm your family. Check your last name and phone number and try again.';
             } elseif ($returning && $returning['status']===400) {
-                $message='Please enter all names and a valid birth date.';
+                $message='Please enter your last name.';
             }
             if (isset($lookup['reference'])) $message.=' (Reference: '.$lookup['reference'].')';
             if (in_array($lookup['status'],array(401,403,429),true)) $context=null;
         }
     }
     $next=$context && ($lookup['status'] ?? null)===200 && !$returning;
-    $show_returning=$context && ($next || ($returning && in_array($returning['status'],array(200,400),true)));
+    $show_guest=$next && ($lookup['next'] ?? '')==='guest';
+    $show_returning=$context && (($next && ($lookup['next'] ?? '')==='returning') || ($returning && in_array($returning['status'],array(200,400),true)));
     $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
     ?>
 <!doctype html>
@@ -164,16 +170,19 @@ function surfside_kids_web_entry_document() {
 </head>
 <body>
 <main>
-    <header><p class="eyebrow">SURFSIDE KIDS</p><h1>Kids Check In</h1><p>Welcome! We are glad you are here.</p></header>
+    <header><p class="eyebrow">SURFSIDE KIDS</p><h1>Kids Check In</h1></header>
     <section id="station-setup">
-        <h2><?php echo esc_html(!$context?'Check-in unavailable':($show_returning?'Continue check-in':'Family phone lookup')); ?></h2>
+        <h2><?php echo esc_html(!$context?'Check-in unavailable':($show_guest?'Welcome to Surfside':($show_returning?'Confirm your family':'Get started'))); ?></h2>
         <p><?php echo esc_html($message); ?></p>
         <?php if ($context): ?>
             <p><strong><?php echo esc_html($context['station']['name']); ?></strong></p>
             <?php if (isset($lookup['preview_match'])) : ?>
                 <p class="preview"><?php echo esc_html(array('matched'=>'Admin preview: one matching test family.','none'=>'Admin preview: no matching test family.','ambiguous'=>'Admin preview: more than one matching test family.')[$lookup['preview_match']]); ?></p>
             <?php endif; ?>
-            <?php if (!$show_returning) : ?>
+            <?php if ($show_guest) : ?>
+                <p class="preview">First-visit registration preview — the registration form is not available yet.</p>
+                <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Use a different phone number</a></p>
+            <?php elseif (!$show_returning) : ?>
                 <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>">
                     <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
                     <label>Phone number
@@ -182,24 +191,15 @@ function surfside_kids_web_entry_document() {
                     <button type="submit">Continue</button>
                 </form>
             <?php else : ?>
-                <details open>
-                    <summary><strong>Returning family</strong></summary>
-                    <p>Confirm the guardian and one child's details. You can repeat for another child.</p>
+                <?php if (empty($returning['confirmed'])) : ?>
+                <p>Enter the last name of a guardian or child in your family.</p>
                     <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>">
                         <input type="hidden" name="step" value="returning">
                         <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
-                        <label>Guardian first name<input name="guardian_first" maxlength="100" autocomplete="off" required></label>
-                        <label>Guardian last name<input name="guardian_last" maxlength="100" autocomplete="off" required></label>
-                        <label>Child first name<input name="child_first" maxlength="100" autocomplete="off" required></label>
-                        <label>Child last name<input name="child_last" maxlength="100" autocomplete="off" required></label>
-                        <label>Child birth date<input type="date" name="child_birth" autocomplete="off" required></label>
-                        <button type="submit">Confirm child</button>
+                        <label>Last name<input name="guardian_last" maxlength="100" autocomplete="family-name" autocapitalize="words" required></label>
+                        <button type="submit">Continue</button>
                     </form>
-                </details>
-                <details>
-                    <summary><strong>First visit</strong></summary>
-                    <p>Self-service family registration is coming in the next development step.</p>
-                </details>
+                <?php endif; ?>
                 <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Start over</a></p>
             <?php endif; ?>
             <p class="preview">Development preview — test families only.</p>
