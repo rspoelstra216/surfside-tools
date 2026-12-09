@@ -153,6 +153,9 @@ jobs:
       - name: Test print service outage and recovery alerts
         run: php tests/kids-print-alerts.php
 
+      - name: Test station-bound web phone lookup
+        run: php tests/kids-web-phone.php
+
       - name: Test station QR display and local renderer
         run: |
           node --check assets/js/kids-station-display.js
