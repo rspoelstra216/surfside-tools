@@ -83,3 +83,10 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
     .kids-station-home #kids-station { justify-content: flex-start; }
     .kids-station-home .qr-frame { width: min(100%, 250px, 38vh); }
 }
+
+/* Optional account invitation on a successful personal-phone receipt only. */
+.kids-web-checkin .kids-account-invitation { width: 100%; border-top: 1px solid #dce6eb; margin-top: 1rem; padding-top: 1rem; }
+.kids-account-invitation h3 { margin: .3rem 0 .6rem; color: #17212b; font-size: 1.15rem; }
+.kids-account-invitation .kids-account-action { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: .7rem 1rem; margin: .9rem 0 .6rem; background: #176a9a; color: #fff; border: 1px solid #176a9a; border-radius: 2rem; text-decoration: none; font-weight: 700; }
+.kids-account-invitation .kids-account-action:focus-visible { outline: 3px solid #0f4f75; outline-offset: 3px; }
+.kids-account-invitation .kids-account-detail, .kids-account-invitation .kids-account-stores { color: #52636f; font-size: .85rem; }
