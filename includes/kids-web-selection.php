@@ -135,9 +135,9 @@ function surfside_kids_web_selection_form($options,$cookie) {
                             <input type="checkbox" name="selected[]" value="<?php echo esc_attr($child['id']); ?>">
                             <span><?php echo esc_html($child['name']); ?></span>
                         </label>
-                        <label class="kids-web-ministry">Ministry
+                        <label class="kids-web-ministry">Class
                             <select name="group[<?php echo esc_attr($child['id']); ?>]">
-                                <option value="">Select ministry</option>
+                                <option value="">Select class</option>
                                 <?php foreach ($session['groups'] as $id=>$name) : ?>
                                     <option value="<?php echo esc_attr($id); ?>" <?php selected($child['group'],(string)$id); ?>><?php echo esc_html($name); ?></option>
                                 <?php endforeach; ?>
