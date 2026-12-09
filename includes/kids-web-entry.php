@@ -176,6 +176,12 @@ function surfside_kids_web_entry_document() {
     $show_guest=$next && ($lookup['next'] ?? '')==='guest';
     $show_returning=$context && (($next && ($lookup['next'] ?? '')==='returning') || ($returning && in_array($returning['status'],array(200,400),true)));
     $show_selection=$context && (isset($returning['options']) || isset($selection['options']));
+    $heading='Get started';
+    if (!$context) $heading='Check-in unavailable';
+    elseif (!empty($selection['completed'])) $heading='Check-in complete';
+    elseif ($show_selection) $heading='Select children';
+    elseif ($show_guest) $heading='Welcome to Surfside';
+    elseif ($show_returning) $heading='Confirm your family';
     $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
     $css_version=hash_file('sha256',dirname(__DIR__).'/assets/css/kids-station-display.css');
     if ($css_version) $css=add_query_arg('v',substr($css_version,0,16),$css);
@@ -193,7 +199,7 @@ function surfside_kids_web_entry_document() {
 <main>
     <header><p class="eyebrow">SURFSIDE KIDS</p><h1>Kids Check In</h1></header>
     <section id="station-setup">
-        <h2><?php echo esc_html(!$context?'Check-in unavailable':(!empty($selection['completed'])?'Check-in complete':($show_selection?'Select children':($show_guest?'Welcome to Surfside':($show_returning?'Confirm your family':'Get started')))); ?></h2>
+        <h2><?php echo esc_html($heading); ?></h2>
         <p><?php echo esc_html($message); ?></p>
         <?php if ($context): ?>
             <p><strong><?php echo esc_html($context['station']['name']); ?></strong></p>
