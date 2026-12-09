@@ -183,22 +183,22 @@ function surfside_kids_web_guest_form($cookie,$phone,$groups,$raw=array()) {
                             <?php endforeach; ?>
                         </select>
                     </label>
-                    <label>Ministry
+                    <label>Class
                         <select name="<?php echo esc_attr($prefix.'[preferred_group_id]'); ?>" <?php if ($i===0) echo 'required'; ?>>
-                            <option value="">Select ministry</option>
+                            <option value="">Select class</option>
                             <?php foreach ($groups as $group): ?>
                                 <option value="<?php echo esc_attr($group['id']); ?>" <?php selected(surfside_kids_web_guest_value($child,'preferred_group_id'),(string)$group['id']); ?>><?php echo esc_html($group['name'].(!empty($group['eligibility_guidance'])?' — '.$group['eligibility_guidance']:'')); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>
                     <label>Allergies
-                        <select name="<?php echo esc_attr($prefix.'[allergy_status]'); ?>">
-                            <?php foreach (array('unknown'=>'Not provided','none_reported'=>'None','reported'=>'Allergies to report') as $id=>$label): ?>
+                        <select class="kids-web-allergy-status" name="<?php echo esc_attr($prefix.'[allergy_status]'); ?>">
+                            <?php foreach (array('unknown'=>'Not provided','none_reported'=>'None','reported'=>'Has allergies') as $id=>$label): ?>
                                 <option value="<?php echo esc_attr($id); ?>" <?php selected(surfside_kids_web_guest_value($child,'allergy_status') ?: 'unknown',$id); ?>><?php echo esc_html($label); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>
-                    <label>Allergy details (if reported)<textarea name="<?php echo esc_attr($prefix.'[allergies]'); ?>" maxlength="500" rows="2"><?php echo esc_textarea(surfside_kids_web_guest_value($child,'allergies')); ?></textarea></label>
+                    <label class="kids-web-allergy-details">Allergy details (if reported)<textarea name="<?php echo esc_attr($prefix.'[allergies]'); ?>" maxlength="500" rows="2"><?php echo esc_textarea(surfside_kids_web_guest_value($child,'allergies')); ?></textarea></label>
                     <label>Other medical notes (optional)<textarea name="<?php echo esc_attr($prefix.'[medical_notes]'); ?>" maxlength="1500" rows="2"><?php echo esc_textarea(surfside_kids_web_guest_value($child,'medical_notes',1500)); ?></textarea></label>
                 </div>
             </details>
