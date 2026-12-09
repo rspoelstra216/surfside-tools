@@ -23,7 +23,11 @@ function surfside_kids_family_table_names() {
 }
 function surfside_tools_public_api_rate_limit($bucket,$limit,$window) { return !$GLOBALS['ip_limited']; }
 function is_wp_error($value) { return $value===false; }
-function get_transient($key) { return $GLOBALS['transients'][$key] ?? false; }
+function get_transient($key) {
+    $value=$GLOBALS['transients'][$key] ?? false;
+    // Mirror database-backed WordPress options across HTTP requests.
+    return is_int($value) ? (string)$value : $value;
+}
 function set_transient($key,$value,$ttl) { $GLOBALS['transients'][$key]=$value; return true; }
 function is_user_logged_in() { return $GLOBALS['admin']; }
 function surfside_kids_can_configure_module() { return $GLOBALS['admin']; }
@@ -131,4 +135,15 @@ $transients=array(); $wpdb->rows=array($family,str_repeat('b',32));
 expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1000),array('status'=>200,'next'=>'ambiguous'),'ambiguous match cannot route to registration');
 expect(surfside_kids_web_returning_state('valid-session',1000)['family'],null,'ambiguous candidate not selected');
 expect(surfside_kids_web_returning_submit('valid-session',$details,$origin,'same-origin',1000),array('status'=>200,'confirmed'=>false),'ambiguous family cannot confirm');
+$transients=array();
+$key='surfside_kids_web_phone_'.hash_hmac('sha256','valid-session',wp_salt('auth'));
+foreach (array('1','9') as $stored) {
+    $transients[$key]=$stored;
+    expect(surfside_kids_web_phone_rate_limit('valid-session',1900,1000),true,'database string counter increments');
+    expect(get_transient($key),(string)((int)$stored+1),'counter persists increment');
+}
+foreach (array('10','11','-1','1e0','01','1.0',array(),true) as $stored) {
+    $transients[$key]=$stored;
+    expect(surfside_kids_web_phone_rate_limit('valid-session',1900,1000),false,'exhausted or malformed counter denied');
+}
 echo "Web phone lookup checks passed.\n";
