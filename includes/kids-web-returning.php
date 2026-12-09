@@ -31,30 +31,43 @@ function surfside_kids_web_returning_state($cookie,$now) {
 }
 
 function surfside_kids_web_returning_fields($raw) {
-    $fields=array();
-    foreach (array('guardian_first','guardian_last','child_first','child_last') as $key) {
-        $value=surfside_kids_family_text($raw[$key] ?? null,100,true);
-        if ($value===null) return null;
-        $fields[$key]=$value;
-    }
-    $birth=$raw['child_birth'] ?? null;
-    if (!is_string($birth) || !preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/',$birth,$parts) ||
-        !checkdate((int)$parts[2],(int)$parts[3],(int)$parts[1]) || $birth<'1900-01-01' ||
-        $birth>gmdate('Y-m-d')) return null;
-    $fields['child_birth']=$birth;
-    return $fields;
+    $last=surfside_kids_family_text($raw['guardian_last'] ?? null,100,true);
+    return $last===null ? null : array('guardian_last'=>$last);
 }
 
-/** Only confirm the exact submitted child, never disclose a sibling roster.
- * A knowledge match is not proof of legal guardianship. Existing explicit
- * check-in grants and restrictions must also pass. No grant is minted here.
+/** Confirm one unambiguous guardian with at least one eligible child.
+ * The phone and surname must belong to the same guardian. Resolve identity
+ * ambiguity BEFORE checking child permissions; never select a guardian merely
+ * because one of two people sharing the details has a grant. This preview
+ * returns a boolean only, not identity, roster or attendance authority.
  */
 function surfside_kids_web_returning_match($state,$fields) {
     $family=$state['family'] ?? null;
     if (!surfside_kids_family_id_valid($family)) return false;
     global $wpdb;
     $t=surfside_kids_family_table_names();
-    $rows=$wpdb->get_results($wpdb->prepare("SELECT g.phone
+    $rows=$wpdb->get_results($wpdb->prepare("SELECT g.id,g.phone
+        FROM {$t['families']} f
+        INNER JOIN {$t['family_guardians']} fg ON fg.family_id=f.id
+        INNER JOIN {$t['guardians']} g ON g.id=fg.guardian_id
+        WHERE f.id=%s AND f.is_test=1 AND g.last_name=%s
+        ORDER BY g.id LIMIT 101",$family,$fields['guardian_last']),ARRAY_A);
+    if ($wpdb->last_error || !is_array($rows) || count($rows)>100) return null;
+    $matched=array();
+    foreach ($rows as $row) {
+        $phone=surfside_kids_web_phone_normalize($row['phone'] ?? null);
+        if ($phone!==null && hash_equals($state['phone_hash'],surfside_kids_web_returning_phone_hash($phone))) {
+            if (!surfside_kids_family_id_valid($row['id'] ?? null)) return null;
+            $matched[]=$row['id'];
+        }
+    }
+    if (count($matched)!==1) return false;
+    // Recheck the exact matched guardian and current contact when evaluating
+    // eligibility. Multiple eligible siblings are normal, not ambiguity.
+    $clean="REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(g.phone,' ',''),'(',''),')',''),'.',''),'-','')";
+    $phone=null;
+    foreach ($rows as $row) if ($row['id']===$matched[0]) $phone=surfside_kids_web_phone_normalize($row['phone']);
+    $eligible=$wpdb->get_results($wpdb->prepare("SELECT c.id
         FROM {$t['families']} f
         INNER JOIN {$t['family_guardians']} fg ON fg.family_id=f.id
         INNER JOIN {$t['guardians']} g ON g.id=fg.guardian_id
@@ -62,23 +75,17 @@ function surfside_kids_web_returning_match($state,$fields) {
         INNER JOIN {$t['children']} c ON c.id=fc.child_id
         INNER JOIN {$t['safety_events']} e ON e.family_id=f.id AND e.child_id=c.id
             AND e.subject_id=g.id AND e.kind='guardian_checkin' AND e.state='granted'
-        WHERE f.id=%s AND f.is_test=1 AND g.first_name=%s AND g.last_name=%s
-            AND (c.first_name=%s OR (c.preferred_name<>'' AND c.preferred_name=%s))
-            AND c.last_name=%s AND c.birth_date=%s
+        WHERE f.id=%s AND f.is_test=1 AND g.id=%s AND g.last_name=%s
+            AND $clean IN (%s,%s,%s)
             AND NOT EXISTS (SELECT 1 FROM {$t['family_guardians']} og WHERE og.guardian_id=g.id AND og.family_id<>f.id)
             AND NOT EXISTS (SELECT 1 FROM {$t['family_children']} oc WHERE oc.child_id=c.id AND oc.family_id<>f.id)
             AND NOT EXISTS (SELECT 1 FROM {$t['safety_events']} n WHERE n.family_id=e.family_id AND n.child_id=e.child_id AND n.subject_id=e.subject_id AND n.kind=e.kind AND n.revision>e.revision)
             AND NOT EXISTS (SELECT 1 FROM {$t['safety_events']} x WHERE x.family_id=f.id AND x.child_id=c.id AND x.subject_id=g.id
                 AND x.kind='restriction' AND x.state IN ('active','removal_requested')
                 AND NOT EXISTS (SELECT 1 FROM {$t['safety_events']} y WHERE y.family_id=x.family_id AND y.child_id=x.child_id AND y.subject_id=x.subject_id AND y.kind=x.kind AND y.revision>x.revision))
-        LIMIT 3",$family,$fields['guardian_first'],$fields['guardian_last'],$fields['child_first'],$fields['child_first'],$fields['child_last'],$fields['child_birth']),ARRAY_A);
-    if ($wpdb->last_error || !is_array($rows)) return null;
-    $count=0;
-    foreach ($rows as $row) {
-        $phone=surfside_kids_web_phone_normalize($row['phone'] ?? null);
-        if ($phone!==null && hash_equals($state['phone_hash'],surfside_kids_web_returning_phone_hash($phone))) $count++;
-    }
-    return count($rows)<3 && $count===1;
+        LIMIT 1",$family,$matched[0],$fields['guardian_last'],$phone,'1'.$phone,'+1'.$phone),ARRAY_A);
+    if ($wpdb->last_error || !is_array($eligible)) return null;
+    return count($eligible)===1;
 }
 
 function surfside_kids_web_returning_submit($cookie,$raw,$origin,$fetch_site,$now=null) {
@@ -97,7 +104,7 @@ function surfside_kids_web_returning_submit($cookie,$raw,$origin,$fetch_site,$no
     if ($fields===null) return array('status'=>400);
     $match=surfside_kids_web_returning_match($state,$fields);
     if ($match===null) return array('status'=>503);
-    // The only success information is confirmation of details already supplied.
     // No child identifier, stored name, birth date, care, pickup or other data.
+    // A phone and surname are low-assurance confirmation, not identity proof.
     return array('status'=>200,'confirmed'=>$match);
 }
