@@ -374,6 +374,11 @@ function surfside_kids_handle_foundation_action() {
         wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('families')),303);
         exit;
     }
+    if ($action === 'save_print_alerts') {
+        $result=surfside_kids_print_alert_save();
+        wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('settings')).'#surfside-kids-print-alerts',303);
+        exit;
+    }
     if (in_array($action, array('configure_print_service','revoke_print_service'), true)) {
         $result = surfside_kids_handle_print_service_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
@@ -509,6 +514,10 @@ function surfside_kids_foundation_shortcode() {
         'service_invalid'=>'Choose a fresh 64-character hexadecimal token and at least one registered printer.',
         'service_fresh_token'=>'Generate a fresh token before replacing the credential.',
         'service_failed'=>'Credential operation could not be confirmed. Review connection settings.',
+        'alert_saved'=>'Print service alert settings saved.',
+        'alert_invalid'=>'Enter a valid operations email address.',
+        'alert_unavailable'=>'Enable Kids and configure a print service credential before enabling alerts.',
+        'alert_failed'=>'Alert settings or scheduling could not be confirmed. Review the monitoring status and try again.',
     );
     ob_start(); ?>
     <div class="surfside-staff-shell surfside-kids-workspace">
@@ -560,6 +569,7 @@ function surfside_kids_foundation_shortcode() {
             <?php if (surfside_kids_can_manage()) surfside_kids_groups_panel(strpos($result, 'groups_') === 0 ? ($notices[$result] ?? '') : ''); ?>
             <?php if (surfside_kids_can_manage()) surfside_kids_equipment_panel(preg_match('/^(equipment|station)_/',$result) ? ($notices[$result] ?? '') : ''); ?>
             <?php if ($configure) surfside_kids_print_service_panel(strpos($result, 'service_') === 0 ? ($notices[$result] ?? '') : ''); ?>
+            <?php if ($configure) surfside_kids_print_alert_panel(strpos($result, 'alert_') === 0 ? ($notices[$result] ?? '') : ''); ?>
         <?php else : ?>
             <section class="surfside-staff-panel">
                 <h2>Check-in</h2>
@@ -575,6 +585,7 @@ require_once __DIR__ . '/kids-groups.php';
 require_once __DIR__ . '/kids-equipment.php';
 require_once __DIR__ . '/kids-print-queue.php';
 require_once __DIR__ . '/kids-print-service.php';
+require_once __DIR__ . '/kids-print-alerts.php';
 require_once __DIR__ . '/kids-printer-health.php';
 require_once __DIR__ . '/kids-print-claims.php';
 require_once __DIR__ . '/kids-live-print.php';
