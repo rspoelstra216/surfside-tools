@@ -60,15 +60,36 @@ function surfside_kids_record_print_intent($t,$marker,$session_id,$family,$stati
 function surfside_kids_record_test_attendance($claims,$session_id,$raw,$station_token=null,$print_guardian_tag=false) {
     if (!is_ssl() || !surfside_kids_operational() || !is_array($claims) ||
         !surfside_kids_parent_test_allowed($claims)) return surfside_kids_parent_error('denied',403);
+    return surfside_kids_attendance_transaction(surfside_kids_parent_uid_hash($claims),$session_id,$raw,$station_token,$print_guardian_tag);
+}
+
+/** Browser completion remains test-only and requires a live confirmed station session.
+ * No Firebase identity is fabricated or assigned to the browser.
+ */
+function surfside_kids_record_web_test_attendance($cookie,$session_id,$raw) {
+    if (!is_ssl() || !surfside_kids_operational() || !surfside_kids_web_qr_enabled() ||
+        !surfside_kids_web_context($cookie)) return surfside_kids_parent_error('denied',403);
+    return surfside_kids_attendance_transaction(null,$session_id,$raw,null,true,$cookie);
+}
+
+/** Internal repository transaction. Both entry points retain their own authentication. */
+function surfside_kids_attendance_transaction($hash,$session_id,$raw,$station_token,$print_guardian_tag,$web_cookie=null) {
     $selected=surfside_kids_attendance_selection($raw);
     if ($selected===null || !surfside_kids_family_id_valid($session_id)) return surfside_kids_parent_error('invalid',400);
-    $hash=surfside_kids_parent_uid_hash($claims);
+    $web=$web_cookie!==null;
+    if (!$web && !is_string($hash)) return surfside_kids_parent_error('denied',403);
     global $wpdb;
     $t=surfside_kids_table_names(); $old=$wpdb->suppress_errors(true); $transaction=false;
     try {
-        $account=surfside_kids_parent_account($hash);
-        if ($wpdb->last_error || !$account || $account['state']!=='active') return surfside_kids_parent_error('denied',403);
-        $family=$account['family_id']; $guardian=$account['guardian_id'];
+        if ($web) {
+            $state=surfside_kids_web_returning_state($web_cookie,time());
+            if (!$state || !is_string($state['confirmed_surname'] ?? null)) return surfside_kids_parent_error('denied',403);
+            $family=$state['family'] ?? null; $guardian=$state['confirmed_guardian'] ?? null;
+        } else {
+            $account=surfside_kids_parent_account($hash);
+            if ($wpdb->last_error || !$account || $account['state']!=='active') return surfside_kids_parent_error('denied',403);
+            $family=$account['family_id']; $guardian=$account['guardian_id'];
+        }
         if (!surfside_kids_family_id_valid($family) || !surfside_kids_family_id_valid($guardian)) return surfside_kids_parent_error('denied',403);
         $marker=bin2hex(random_bytes(16));
         if ($wpdb->query($wpdb->prepare('SET @surfside_kids_registration = %s',$marker))===false ||
@@ -77,17 +98,24 @@ function surfside_kids_record_test_attendance($claims,$session_id,$raw,$station_
         // Same family lock as guardian changes and restrictions; then session lock.
         $locked=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$t['families']} WHERE id=%s AND is_test=1 AND @surfside_kids_registration=%s FOR UPDATE",$family,$marker));
         if ($wpdb->last_error || $locked!==$family) return surfside_kids_parent_error('denied',403);
-        $bound=$wpdb->get_row($wpdb->prepare("SELECT uid_hash,family_id,guardian_id,state FROM {$t['parent_accounts']} WHERE uid_hash=%s FOR UPDATE",$hash),ARRAY_A);
-        if ($wpdb->last_error || $bound!==$account ||
-            !surfside_kids_family_exclusive_member($t['family_guardians'],'guardian_id',$guardian,$family)) return surfside_kids_parent_error('denied',403);
+        if ($web) {
+            $current=surfside_kids_web_returning_state($web_cookie,time());
+            if ($current!==$state || surfside_kids_web_returning_match($state,array('guardian_last'=>$state['confirmed_surname']),$confirmed)!==true ||
+                $confirmed['id']!==$guardian) return surfside_kids_parent_error('denied',403);
+        } else {
+            $bound=$wpdb->get_row($wpdb->prepare("SELECT uid_hash,family_id,guardian_id,state FROM {$t['parent_accounts']} WHERE uid_hash=%s FOR UPDATE",$hash),ARRAY_A);
+            if ($wpdb->last_error || $bound!==$account) return surfside_kids_parent_error('denied',403);
+        }
+        if (!surfside_kids_family_exclusive_member($t['family_guardians'],'guardian_id',$guardian,$family)) return surfside_kids_parent_error('denied',403);
         $session=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['sessions']} WHERE id=%s AND @surfside_kids_registration=%s FOR UPDATE",$session_id,$marker),ARRAY_A);
         if ($wpdb->last_error || !$session) return surfside_kids_parent_error('denied',403);
         if (surfside_kids_session_status($session,gmdate('Y-m-d H:i:s'))!=='open') return surfside_kids_parent_error('stale',409);
         $participating=json_decode($session['group_ids'],true);
         if (!is_array($participating) || !$participating) return surfside_kids_parent_error('failed',503);
         $station_id=null; $station_row=null;
-        if ($station_token!==null) {
-            $station_id=surfside_kids_completion_station($station_token,$marker,$station_row);
+        if ($web || $station_token!==null) {
+            $station_id=$web ? surfside_kids_completion_web_station($web_cookie,$marker,$station_row) :
+                surfside_kids_completion_station($station_token,$marker,$station_row);
             if ($station_id===null) return new WP_Error('kids_station_expired','Scan a fresh station QR code.',array('status'=>409));
         }
         $group_sql="SELECT id,requires_label,requires_guardian_pickup FROM {$t['groups']} WHERE enabled=1 ORDER BY id LIMIT 101";
@@ -135,7 +163,7 @@ function surfside_kids_record_test_attendance($claims,$session_id,$raw,$station_
         if (surfside_kids_session_status($session,$now)!=='open') return surfside_kids_parent_error('stale',409);
         foreach ($new as $child=>$group) {
             $row=array('session_id'=>$session_id,'child_id'=>$child,'family_id'=>$family,'group_id'=>$group,
-                'guardian_id'=>$guardian,'actor_firebase_hash'=>$hash,'is_test'=>1,
+                'guardian_id'=>$guardian,'actor_firebase_hash'=>$web?'':$hash,'is_test'=>1,
                 'requires_label'=>(int)$groups[$group]['requires_label'],'requires_guardian_pickup'=>(int)$groups[$group]['requires_guardian_pickup'],
                 'state'=>'checked_in','checked_in_at'=>$now);
             if ($station_id!==null) {
@@ -148,8 +176,11 @@ function surfside_kids_record_test_attendance($claims,$session_id,$raw,$station_
         if ($station_id!==null && $new && !surfside_kids_record_print_intent($t,$marker,$session_id,$family,$station_row,$new,$groups,$print_guardian_tag,$now))
             return surfside_kids_parent_error('failed',503);
         // A token may expire during the transaction; do not commit a stale scan.
-        if ($station_id!==null && surfside_kids_completion_station($station_token,$marker)!==$station_id)
+        if ($station_id!==null && ($web ? surfside_kids_completion_web_station($web_cookie,$marker) :
+            surfside_kids_completion_station($station_token,$marker))!==$station_id)
             return new WP_Error('kids_station_expired','Scan a fresh station QR code.',array('status'=>409));
+        if ($web && surfside_kids_web_returning_state($web_cookie,time())!==$state)
+            return surfside_kids_parent_error('denied',403);
         if (surfside_kids_session_status($session,gmdate('Y-m-d H:i:s'))!=='open') return surfside_kids_parent_error('stale',409);
         if ($wpdb->query('COMMIT')===false) return surfside_kids_parent_error('failed',503);
         $transaction=false;
