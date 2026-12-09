@@ -13,11 +13,14 @@ function surfside_kids_station_display_requested() {
 function surfside_kids_station_display_document() {
     if (!surfside_kids_station_display_requested()) return;
     // Scope this early exit to the explicit display query, not general site visits.
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE',true);
+    do_action('litespeed_control_set_nocache','Surfside Kids station display');
     nocache_headers();
-    header('Cache-Control: private, no-store, max-age=0',true);
+    header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0',true);
+    header('Surrogate-Control: no-store',true);
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     header('X-Frame-Options: DENY');
     header('Content-Type: text/html; charset=UTF-8');
     if (!is_ssl() || !surfside_kids_operational()) {
@@ -28,7 +31,8 @@ function surfside_kids_station_display_document() {
     status_header(200);
     $css=plugins_url('assets/css/kids-station-display.css',dirname(__DIR__).'/surfside-tools.php');
     $qr=plugins_url('assets/js/vendor/qrcode-generator.js',dirname(__DIR__).'/surfside-tools.php');
-    $script=add_query_arg('v','4',plugins_url('assets/js/kids-station-display.js',dirname(__DIR__).'/surfside-tools.php'));
+    $script=add_query_arg('v',substr(hash_file('sha256',dirname(__DIR__).'/assets/js/kids-station-display.js'),0,16),plugins_url('assets/js/kids-station-display.js',dirname(__DIR__).'/surfside-tools.php'));
+    $css=add_query_arg('v',substr(hash_file('sha256',dirname(__DIR__).'/assets/css/kids-station-display.css'),0,16),$css);
     ?>
 <!doctype html>
 <html lang="en">
@@ -58,7 +62,12 @@ function surfside_kids_station_display_document() {
         <p class="subtitle">Scan with the Surfside app or your phone camera.</p>
         <div class="qr-frame"><canvas id="station-qr" hidden role="img" aria-label="Rotating station QR code"></canvas><p id="qr-placeholder">Connecting securely…</p></div>
         <p id="station-countdown"></p>
-        <p class="preview">Development preview — app check-in is available for eligible test families. Web check-in is not yet enabled.</p>
+        <form id="station-interactive" method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'kiosk-start'); ?>" hidden autocomplete="off">
+            <input type="hidden" id="station-kiosk-proof" name="kiosk_proof" value="">
+            <button type="submit">Check in here</button>
+            <p class="subtitle">No phone needed. Use this screen to check in your family.</p>
+        </form>
+        <p class="preview">Development preview — test families only.</p>
         <div class="actions"><button id="station-fullscreen" type="button">Full screen</button></div>
     </section>
     <p id="station-status" role="status" aria-live="polite">Connecting to saved station…</p>
