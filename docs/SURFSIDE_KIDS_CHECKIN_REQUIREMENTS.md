@@ -211,7 +211,7 @@ Phases are dependency-oriented, not necessarily one PR each. Validate requiremen
 |---|---|
 | 1. Printing proof of concept | One Brother and Mac service demonstrate reliable network printing, correct label formatting and failure handling |
 | 2. Tools foundation | Self-contained module, schema/migrations, server-side permissions, protected API contracts, tests |
-| 3. Family management | Self-registration, secure invitations/linkage, child profiles, guardian data |
+| 3. Family management | Self-registration, secure invitations/linkage, child profiles, guardian data, administrative family deletion |
 | 4. Safety | Child-specific authorization/restrictions, administrator approval, warning logic, audit trail |
 | 5. Groups and sessions | Manual assignment, calendar integration, group policies and session lifecycle |
 | 6. Web check-in and labels | Visitor/returning-family flows, claim codes, label templates and queue integration |
@@ -253,6 +253,7 @@ These are not blockers to adopting this requirements baseline, but must be settl
 | Birthday window, code format, QR lifetime, claim recovery, label dimensions | Configurable/proposed defaults; finalize during design |
 | Twilio pricing, eligibility, consent and sender setup | Verify before enrollment |
 | Retention durations, backup and deletion policy, privacy review | Operational/privacy decision required |
+| Administrative family deletion | Planned; define test-family cleanup and production retention safeguards before implementation |
 | Offline/manual procedure, staff identity verification and release escalation | Agree and test before replacing KidCheck |
 
 **Next recommended action:** validate the Mac/Brother printing path with one printer and synthetic labels. Do not start the full check-in implementation or retire KidCheck until the relevant design, permissions, and operational safeguards are established.
@@ -316,3 +317,8 @@ Validate the station session, CSRF, phone-specific form proof, bounds and existi
 After registration, establish the existing station-bound returning-family confirmation for that exact new guardian and render the same child selection screen. Check In records attendance and automatic label intents through the existing shared transaction. Registration itself does not record attendance or print labels. Test with two children, differing allergy statuses and ministries; confirm both labels and one guardian tag as appropriate, then rescan using the same phone/surname and confirm family reuse without duplicate records or labels. No database schema, app or print worker changes.
 
 Infrastructure note: Dec 8, 2026 8:22–9:00 PM EST (Dec 9 01:22–02:00 UTC) repeated TLS handshake timeouts interrupted heartbeat delivery. Worker remained active, retried with bounded backoff, recovered without intervention, and offline/recovery emails were received. Hosting/network cause is unconfirmed; investigate separately without blocking feature development.
+
+
+### Planned administrative feature: family deletion
+
+Add a Delete family action to the authorized Tools family management interface, with a clear confirmation and an explanation of affected records. Support removal of obsolete development/test families first, including dependent child, guardian, care, permission and account-link records where exclusively owned by that family. Handle attendance, claim, print and audit records explicitly; do not leave orphaned references or delete shared records. Prevent deletion during active check-in, outstanding child pickup or unresolved print operations. For real families, define retention, archival/anonymization, restrictions, audit and backup handling before enabling permanent deletion; preserve records required for safety or applicable retention obligations. Invalidate family access and outstanding credentials when deletion is completed. No automatic expiration of registered families is proposed. Implement as a separate administrative feature after the current parent/kiosk workflow work; no live data changes in this roadmap update.
