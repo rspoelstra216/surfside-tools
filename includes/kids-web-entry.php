@@ -141,9 +141,9 @@ function surfside_kids_web_entry_document() {
             );
             $message=$messages[$lookup['status']];
             if ($returning && $returning['status']===200) {
-                $message=$returning['confirmed']?'Child details confirmed. You can confirm another child below.':'We could not confirm those details. Please check your entries and try again.';
+                $message=$returning['confirmed']?'Family confirmed. You are ready for child selection once it is enabled.':'We could not confirm your family. Check your last name and phone number and try again.';
             } elseif ($returning && $returning['status']===400) {
-                $message='Please enter all names and a valid birth date.';
+                $message='Please enter your last name.';
             }
             if (isset($lookup['reference'])) $message.=' (Reference: '.$lookup['reference'].')';
             if (in_array($lookup['status'],array(401,403,429),true)) $context=null;
@@ -182,20 +182,18 @@ function surfside_kids_web_entry_document() {
                     <button type="submit">Continue</button>
                 </form>
             <?php else : ?>
+                <?php if (empty($returning['confirmed'])) : ?>
                 <details open>
                     <summary><strong>Returning family</strong></summary>
-                    <p>Confirm the guardian and one child's details. You can repeat for another child.</p>
+                    <p>Enter the last name of the guardian associated with the phone number.</p>
                     <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>">
                         <input type="hidden" name="step" value="returning">
                         <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
-                        <label>Guardian first name<input name="guardian_first" maxlength="100" autocomplete="off" required></label>
-                        <label>Guardian last name<input name="guardian_last" maxlength="100" autocomplete="off" required></label>
-                        <label>Child first name<input name="child_first" maxlength="100" autocomplete="off" required></label>
-                        <label>Child last name<input name="child_last" maxlength="100" autocomplete="off" required></label>
-                        <label>Child birth date<input type="date" name="child_birth" autocomplete="off" required></label>
-                        <button type="submit">Confirm child</button>
+                        <label>Last name<input name="guardian_last" maxlength="100" autocomplete="family-name" autocapitalize="words" required></label>
+                        <button type="submit">Continue</button>
                     </form>
                 </details>
+                <?php endif; ?>
                 <details>
                     <summary><strong>First visit</strong></summary>
                     <p>Self-service family registration is coming in the next development step.</p>
