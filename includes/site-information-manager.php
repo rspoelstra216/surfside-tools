@@ -37,6 +37,40 @@ function surfside_tools_site_information_manager_handle_post() {
         return surfside_tools_site_information_manager_notice('Security check failed. Please refresh and try again.', 'error');
     }
 
+    // Exception actions save only the already-published service configuration.
+    if ($section === 'information' && (isset($_POST['add_service_exception']) || isset($_POST['restore_service_exception']))) {
+        $information = surfside_tools_get_site_information();
+        $restore = isset($_POST['restore_service_exception']);
+        if ($restore) {
+            $parts = explode('|', sanitize_text_field(wp_unslash($_POST['restore_service_exception'])), 2);
+            $key = $parts[0];
+            $date = $parts[1] ?? '';
+        } else {
+            $key = sanitize_key(wp_unslash($_POST['exception_service'] ?? ''));
+            $date = sanitize_text_field(wp_unslash($_POST['exception_date'] ?? ''));
+        }
+        foreach ($information['services'] as &$service) {
+            if ($service['key'] !== $key) {
+                continue;
+            }
+            if (!surfside_tools_service_exception_dates(array($date), $service['weekday'])) {
+                return surfside_tools_site_information_manager_notice('Choose a date matching the selected service day.', 'error');
+            }
+            $dates = (array) ($service['canceled_dates'] ?? array());
+            if ($restore) {
+                $dates = array_values(array_diff($dates, array($date)));
+            } else {
+                $dates[] = $date;
+            }
+            $service['canceled_dates'] = surfside_tools_service_exception_dates($dates, $service['weekday']);
+            unset($service);
+            surfside_tools_update_site_information($information);
+            return surfside_tools_site_information_manager_notice($restore ? 'Service restored.' : 'Service canceled for the selected date.');
+        }
+        unset($service);
+        return surfside_tools_site_information_manager_notice('Choose a saved weekly service.', 'error');
+    }
+
     $posted_services = isset($_POST['services']) && is_array($_POST['services'])
         ? wp_unslash($_POST['services'])
         : array();
@@ -119,7 +153,15 @@ function surfside_tools_site_information_manager_handle_post() {
             'state' => isset($_POST['state']) ? wp_unslash($_POST['state']) : '',
             'postal_code' => isset($_POST['postal_code']) ? wp_unslash($_POST['postal_code']) : '',
         );
-        $updated_information['services'] = $services;
+        $previous_services = array_column($updated_information['services'], null, 'key');
+        // Preserve date exceptions when saving other information or editing service times.
+        foreach ($services as &$service) {
+            $service['canceled_dates'] = $previous_services[$service['key']]['canceled_dates'] ?? array();
+        }
+        unset($service);
+        if ($services) {
+            $updated_information['services'] = $services;
+        }
         $updated_information['social'] = $social;
     } elseif ($section === 'streaming') {
         $updated_information['streaming'] = array(
@@ -591,6 +633,29 @@ function surfside_tools_staff_site_information_shortcode($attributes = array()) 
                         </div>
                     </div>
                 </template>
+            </section>
+            <section class="surfside-information-card">
+                <h2>Service Exceptions</h2>
+                <p>Cancel an individual service without changing the weekly schedule. Save any weekly schedule changes before adding exceptions.</p>
+                <div class="surfside-information-grid">
+                    <label class="surfside-information-field"><span>Service</span>
+                        <select name="exception_service">
+                            <?php foreach ($information['services'] as $service) : ?>
+                                <option value="<?php echo esc_attr($service['key']); ?>"><?php echo esc_html($service['label'] . ' · ' . $service['day'] . ' · ' . surfside_tools_site_information_format_time($service['time'])); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label class="surfside-information-field"><span>Date to cancel</span><input type="date" name="exception_date"></label>
+                </div>
+                <button type="submit" class="surfside-information-add" name="add_service_exception" value="1" formnovalidate>Cancel selected service</button>
+                <?php foreach ($information['services'] as $service) : ?>
+                    <?php foreach ((array) ($service['canceled_dates'] ?? array()) as $date) : ?>
+                        <div class="surfside-information-service-controls">
+                            <span><?php echo esc_html($service['label'] . ' · ' . date('F j, Y', strtotime($date . ' 12:00:00'))); ?> — Canceled</span>
+                            <button type="submit" class="surfside-information-add" name="restore_service_exception" value="<?php echo esc_attr($service['key'] . '|' . $date); ?>" formnovalidate>Restore</button>
+                        </div>
+                    <?php endforeach; ?>
+                <?php endforeach; ?>
             </section>
             <?php endif; ?>
 

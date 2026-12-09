@@ -37,11 +37,11 @@ add_action('template_redirect', 'surfside_tools_today_prevent_page_cache', 0);
 /**
  * Milestone 7: a reusable public summary of what is happening at Surfside today.
  */
-function surfside_tools_today_service_schedule() {
+function surfside_tools_today_service_schedule($date = null) {
     if (function_exists('surfside_tools_site_information_service_schedule')) {
         return apply_filters(
             'surfside_tools_today_service_schedule',
-            surfside_tools_site_information_service_schedule()
+            surfside_tools_site_information_service_schedule($date)
         );
     }
 
@@ -181,7 +181,7 @@ function surfside_tools_today_shortcode($atts = array()) {
     $now = new DateTimeImmutable('now', $timezone);
     $today = $now->format('Y-m-d');
     $weekday = (int) $now->format('N');
-    $schedule = surfside_tools_today_service_schedule();
+    $schedule = surfside_tools_today_service_schedule($today);
     $service = isset($schedule[$weekday]) && is_array($schedule[$weekday]) ? $schedule[$weekday] : null;
     $sunday_live = false;
     if (function_exists('surfside_tools_next_service')) {
@@ -324,7 +324,7 @@ function surfside_tools_today_compact_shortcode($atts = array()) {
     $now = new DateTimeImmutable('now', $timezone);
     $today = $now->format('Y-m-d');
     $weekday = (int) $now->format('N');
-    $schedule = surfside_tools_today_service_schedule();
+    $schedule = surfside_tools_today_service_schedule($today);
     $service = isset($schedule[$weekday]) && is_array($schedule[$weekday]) ? $schedule[$weekday] : null;
     $today_events = surfside_tools_calendar_get_occurrences($today, $today);
     $today_events = surfside_tools_today_remove_duplicate_service($today_events, $service, $weekday);
