@@ -14,10 +14,13 @@ function surfside_kids_web_returning_phone_hash($phone) {
 function surfside_kids_web_returning_begin($cookie,$phone,$ids,$expires,$now) {
     if ($expires<=$now || !is_array($ids) || count($ids)>2) return false;
     $family=count($ids)===1 && surfside_kids_family_id_valid($ids[0]) ? $ids[0] : null;
-    return set_transient(surfside_kids_web_returning_key($cookie),array(
-        'family'=>$family,'phone_hash'=>surfside_kids_web_returning_phone_hash($phone),
-        'expires'=>$expires,
-    ),$expires-$now);
+    $key=surfside_kids_web_returning_key($cookie);
+    $state=array('family'=>$family,'phone_hash'=>surfside_kids_web_returning_phone_hash($phone),
+        'expires'=>$expires);
+    // WordPress returns false for unchanged transient values. A repeated
+    // lookup of the same phone within the same station session is valid.
+    if (get_transient($key)===$state) return true;
+    return set_transient($key,$state,$expires-$now) || get_transient($key)===$state;
 }
 
 function surfside_kids_web_returning_state($cookie,$now) {
