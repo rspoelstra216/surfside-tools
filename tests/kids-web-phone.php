@@ -7,6 +7,11 @@ $context_valid=true;
 $origin_enabled=true;
 $ip_limited=false;
 $transients=array();
+define('ARRAY_A','ARRAY_A');
+function surfside_kids_family_id_valid($id) { return is_string($id) && preg_match('/^[0-9a-f]{32}$/D',$id)===1; }
+function surfside_kids_family_text($value,$limit,$required=false) {
+    return is_string($value) && strlen(trim($value))<=$limit && (!$required || trim($value)!=='') ? trim($value) : null;
+}
 function wp_salt($scheme) { return 'fixture-salt'; }
 function surfside_kids_web_qr_enabled() { return $GLOBALS['origin_enabled']; }
 function surfside_kids_web_context($cookie,$now) {
@@ -14,7 +19,7 @@ function surfside_kids_web_context($cookie,$now) {
         ? array('expires_at'=>1900) : null;
 }
 function surfside_kids_family_table_names() {
-    return array('families'=>'fixture_families','family_guardians'=>'fixture_members','guardians'=>'fixture_guardians');
+    return array('families'=>'fixture_families','family_guardians'=>'fixture_members','guardians'=>'fixture_guardians','family_children'=>'fixture_family_children','children'=>'fixture_children','safety_events'=>'fixture_safety');
 }
 function surfside_tools_public_api_rate_limit($bucket,$limit,$window) { return !$GLOBALS['ip_limited']; }
 function is_wp_error($value) { return $value===false; }
@@ -30,9 +35,11 @@ class PhoneFixtureDatabase {
     public $args=array();
     function prepare($sql,...$args) { $this->sql=$sql; $this->args=$args; return $sql; }
     function get_col($sql) { $this->reads++; return $this->rows; }
+    function get_results($sql,$mode) { $this->reads++; return $this->rows; }
 }
 $wpdb=new PhoneFixtureDatabase();
 require __DIR__.'/../includes/kids-web-phone.php';
+require __DIR__.'/../includes/kids-web-returning.php';
 function expect($actual,$expected,$message) {
     if ($actual!==$expected) throw new RuntimeException($message.': '.var_export($actual,true));
 }
@@ -83,4 +90,32 @@ $reads=$wpdb->reads;
 expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1000),array('status'=>429),'session limit');
 expect($wpdb->reads,$reads,'limit prevents extra lookup');
 expect(strpos(json_encode($transients),'3215550123'),false,'limiter stores no phone');
+$transients=array();
+$family=str_repeat('a',32);
+$wpdb->rows=array($family);
+expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1000),array('status'=>200),'lookup starts returning context');
+$state=surfside_kids_web_returning_state('valid-session',1000);
+expect($state['family'],$family,'unique candidate retained internally');
+expect(surfside_kids_web_returning_state('another-session',1000),null,'state bound to station cookie');
+expect(surfside_kids_web_returning_state('valid-session',1900),null,'state expires');
+$details=array('step'=>'returning','surfside_kids_web_csrf'=>surfside_kids_web_phone_csrf('valid-session'),
+    'guardian_first'=>'Test','guardian_last'=>'Parent','child_first'=>'Test','child_last'=>'Child','child_birth'=>'2020-01-01');
+$wpdb->rows=array(array('phone'=>'(321) 555-0123'));
+expect(surfside_kids_web_returning_submit('valid-session',$details,$origin,'same-origin',1000),array('status'=>200,'confirmed'=>true),'only confirmation returned');
+expect(strpos($wpdb->sql,"e.kind='guardian_checkin'")!==false,true,'explicit grant required');
+expect(strpos($wpdb->sql,"x.kind='restriction'")!==false,true,'restriction blocks confirmation');
+$wpdb->rows=array(array('phone'=>'3215550199'));
+expect(surfside_kids_web_returning_submit('valid-session',$details,$origin,'same-origin',1000),array('status'=>200,'confirmed'=>false),'changed guardian phone denied');
+$wpdb->rows=array();
+expect(surfside_kids_web_returning_submit('valid-session',$details,$origin,'same-origin',1000),array('status'=>200,'confirmed'=>false),'no permitted child generic failure');
+expect(surfside_kids_web_returning_submit('valid-session',$details,'https://evil.example','cross-site',1000),array('status'=>403),'foreign returning POST denied');
+$bad=$details; $bad['surfside_kids_web_csrf']='bad';
+expect(surfside_kids_web_returning_submit('valid-session',$bad,$origin,'same-origin',1000),array('status'=>403),'invalid returning proof denied');
+$bad=$details; $bad['child_birth']='2020-02-30';
+expect(surfside_kids_web_returning_submit('valid-session',$bad,$origin,'same-origin',1000),array('status'=>400),'invalid date denied');
+expect(surfside_kids_web_returning_submit('valid-session',$details,$origin,'same-origin',1900),array('status'=>401),'expired station denied');
+$transients=array(); $wpdb->rows=array($family,str_repeat('b',32));
+expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1000),array('status'=>200),'ambiguous match generic');
+expect(surfside_kids_web_returning_state('valid-session',1000)['family'],null,'ambiguous candidate not selected');
+expect(surfside_kids_web_returning_submit('valid-session',$details,$origin,'same-origin',1000),array('status'=>200,'confirmed'=>false),'ambiguous family cannot confirm');
 echo "Web phone lookup checks passed.\n";
