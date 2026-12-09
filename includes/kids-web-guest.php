@@ -153,15 +153,15 @@ function surfside_kids_web_guest_form($cookie,$phone,$groups,$raw=array()) {
     $g=$raw['guardian'] ?? array();
     $raw_children=is_array($raw['children'] ?? null)?$raw['children']:array();
     ?>
-    <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>" class="kids-web-guest">
+    <form method="post" <?php if (surfside_kids_kiosk_requested()) echo 'autocomplete="off"'; ?> action="<?php echo esc_url(surfside_kids_web_form_action()); ?>" class="kids-web-guest">
         <input type="hidden" name="step" value="guest">
         <input type="hidden" name="guest_proof" value="<?php echo esc_attr(surfside_kids_web_guest_proof($cookie,$phone)); ?>">
         <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
         <h3>Parent / guardian</h3>
-        <label>First name<input name="guardian[first_name]" autocomplete="given-name" maxlength="100" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'first_name',100)); ?>" required></label>
-        <label>Last name<input name="guardian[last_name]" autocomplete="family-name" maxlength="100" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'last_name',100)); ?>" required></label>
+        <label>First name<input name="guardian[first_name]" autocomplete="<?php echo surfside_kids_kiosk_requested()?'off':'given-name'; ?>" maxlength="100" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'first_name',100)); ?>" required></label>
+        <label>Last name<input name="guardian[last_name]" autocomplete="<?php echo surfside_kids_kiosk_requested()?'off':'family-name'; ?>" maxlength="100" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'last_name',100)); ?>" required></label>
         <label>Phone number<input type="tel" value="<?php echo esc_attr($phone); ?>" readonly></label>
-        <label>Email (optional)<input type="email" name="guardian[email]" autocomplete="email" maxlength="254" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'email',254)); ?>"></label>
+        <label>Email (optional)<input type="email" name="guardian[email]" autocomplete="<?php echo surfside_kids_kiosk_requested()?'off':'email'; ?>" maxlength="254" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'email',254)); ?>"></label>
         <h3>Children</h3>
         <?php for ($i=0;$i<8;$i++):
             $child=$raw_children[$i] ?? array();
