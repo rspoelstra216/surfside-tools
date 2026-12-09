@@ -42,7 +42,7 @@ function surfside_kids_web_phone_rate_limit($cookie,$expires,$now) {
     return set_transient($key,$count+1,$expires-$now);
 }
 
-/** Return fixed status codes; never return submitted phone or matching IDs. */
+/** Return a test-only continuation route, never submitted phone or matching IDs. */
 function surfside_kids_web_phone_submit($cookie,$raw,$origin,$now=null,$fetch_site='') {
     $now=$now ?? time();
     if (!surfside_kids_web_qr_enabled()) return array('status'=>403,'reference'=>'W01');
@@ -74,10 +74,10 @@ function surfside_kids_web_phone_submit($cookie,$raw,$origin,$now=null,$fetch_si
     $ids=surfside_kids_web_phone_candidates($phone);
     if ($ids===null || !surfside_kids_web_returning_begin($cookie,$phone,$ids,$context['expires_at'],$now)) return array('status'=>503);
     $match=count($ids)===0?'none':(count($ids)===1?'matched':'ambiguous');
-    // Only an authenticated Tools administrator may see the test match category.
-    // Public visitors receive exactly the same success response for every match
-    // outcome. No child names, family IDs, contact fields or authority are issued.
-    $result=array('status'=>200);
+    // Route the test-only preview automatically. Ambiguous numbers must not
+    // be treated as new families. No names, IDs or authorization are issued.
+    $routes=array('none'=>'guest','matched'=>'returning','ambiguous'=>'ambiguous');
+    $result=array('status'=>200,'next'=>$routes[$match]);
     if (is_user_logged_in() && surfside_kids_can_configure_module()) $result['preview_match']=$match;
     return $result;
 }
