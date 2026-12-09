@@ -26,6 +26,29 @@ function surfside_kids_completion_station($token,$marker,&$station_row=null) {
     return $id;
 }
 
+/** Revalidate the browser station credential under the same locks as app
+ * completion. Its 15-minute lifetime is independent of QR rotation.
+ */
+function surfside_kids_completion_web_station($cookie,$marker,&$station_row=null,$now=null) {
+    $now=$now ?? time();
+    if (!is_ssl() || !surfside_kids_operational() || !surfside_kids_web_qr_enabled() ||
+        !is_string($cookie) || !preg_match('/\Av1\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,10})\.([0-9a-f]{32})\.([0-9a-f]{64})\z/',$cookie,$p)) return null;
+    $expires=(int)$p[2];
+    if ($expires<=$now || $expires>$now+SURFSIDE_KIDS_WEB_TTL) return null;
+    $id=(int)$p[1];
+    $record=surfside_kids_station_credential_row($id,$marker);
+    if (!surfside_kids_station_credential_valid($record) ||
+        !hash_equals(surfside_kids_web_sign('v1.'.$p[1].'.'.$p[2].'.'.$p[3],$record['generation']),$p[4])) return null;
+    global $wpdb;
+    $t=surfside_kids_table_names();
+    $station=$wpdb->get_row($wpdb->prepare("SELECT id,enabled,mode,printer_id FROM {$t['stations']} WHERE id=%d
+        AND @surfside_kids_registration=%s FOR UPDATE",$id,$marker),ARRAY_A);
+    if ($wpdb->last_error || !$station || (int)$station['id']!==$id || (int)$station['enabled']!==1 ||
+        !isset(surfside_kids_station_modes()[$station['mode']])) return null;
+    $station_row=$station;
+    return $id;
+}
+
 function surfside_kids_parent_checkin_complete($claims,$raw) {
     if (!is_array($raw) || !is_string($raw['scan_token'] ?? null) ||
         !is_bool($raw['print_guardian_tag'] ?? null) ||
