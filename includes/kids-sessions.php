@@ -150,32 +150,32 @@ function surfside_kids_session_local($utc) {
 function surfside_kids_sessions_panel($result='') {
     if (!surfside_kids_sessions_access()) return;
     $groups=surfside_kids_groups(); $rows=surfside_kids_sessions_list();
-    $messages=array('session_created'=>'Session created.','session_saved'=>'Session updated.','session_duplicate'=>'This occurrence already exists. Review the list.',
-        'session_stale'=>'Session changed. Refresh before trying again.','session_invalid'=>'Review the dates, check-in window and enabled groups.',
-        'session_failed'=>'Could not confirm the operation. Review the session list before retrying.',
-        'calendar_session_generated'=>'Calendar sessions generated. Existing sessions retained.',
-        'calendar_session_unchanged'=>'Matching calendar sessions already exist. Nothing changed.',
+    $messages=array('session_created'=>'Service or event created.','session_saved'=>'Service or event updated.','session_duplicate'=>'This occurrence already exists. Review the list.',
+        'session_stale'=>'Service or event changed. Refresh before trying again.','session_invalid'=>'Review the dates, check-in window and enabled groups.',
+        'session_failed'=>'Could not confirm the operation. Review the service and event list before retrying.',
+        'calendar_session_generated'=>'Calendar check-in dates generated. Existing dates retained.',
+        'calendar_session_unchanged'=>'Matching check-in dates already exist. Nothing changed.',
         'calendar_session_none'=>'No upcoming timed occurrences in the next 30 days.',
-        'calendar_session_review'=>'Generation finished, but some existing sessions differ or overlap a manual session. Review the list. Nothing existing was changed.',
+        'calendar_session_review'=>'Generation finished, but some existing check-in dates differ or overlap a manually created one. Review the list. Nothing existing was changed.',
         'calendar_session_invalid'=>'Choose a published timed event, valid check-in offsets and enabled groups. Review calendar dates and times.',
-        'calendar_session_failed'=>'Generation could not be fully confirmed. Some sessions may have been created. Review the list before retrying.');
-    echo '<section class="surfside-staff-panel"><h2>Ministry sessions</h2><p>Test sessions only. Creating or opening a session does not record attendance or print labels.</p>';
+        'calendar_session_failed'=>'Generation could not be fully confirmed. Some check-in dates may have been created. Review the list before retrying.');
+    echo '<section class="surfside-staff-panel"><h2>Services &amp; Events</h2><p>Test check-in dates only. Creating a service or event does not record attendance or print labels.</p>';
     if (isset($messages[$result])) echo '<p role="status">'.esc_html($messages[$result]).'</p>';
-    if ($groups===null || $rows===null) { echo '<p>Session configuration unavailable.</p></section>'; return; }
+    if ($groups===null || $rows===null) { echo '<p>Service and event configuration unavailable.</p></section>'; return; }
     $enabled=array_filter($groups,static function($g){return (int)$g['enabled']===1;});
     if ($enabled) {
         surfside_kids_calendar_session_form($enabled);
         $id=bin2hex(random_bytes(16));
-        echo '<details><summary>Create session</summary><form method="post" action="'.esc_url(surfside_kids_dashboard_url('sessions')).'">';
+        echo '<details><summary>Create service or event</summary><form method="post" action="'.esc_url(surfside_kids_dashboard_url('sessions')).'">';
         echo '<input type="hidden" name="surfside_kids_action" value="session_create"><input type="hidden" name="session_id" value="'.esc_attr($id).'">';
         wp_nonce_field('surfside_kids_session_create_'.$id.'_','surfside_kids_session_nonce');
-        echo '<p><label>Session name <input name="session[name]" maxlength="120" required placeholder="Sunday worship"></label></p>';
-        foreach (array('starts_at'=>'Service starts','opens_at'=>'Check-in opens','closes_at'=>'Check-in closes') as $field=>$label)
+        echo '<p><label>Service or event name <input name="session[name]" maxlength="120" required placeholder="Sunday worship"></label></p>';
+        foreach (array('starts_at'=>'Service or event starts','opens_at'=>'Check-in opens','closes_at'=>'Check-in closes') as $field=>$label)
             echo '<p><label>'.esc_html($label).' <input type="datetime-local" name="session['.esc_attr($field).']" required></label></p>';
         echo '<p>Times use the church website time zone ('.esc_html(wp_timezone()->getName()).').</p><fieldset><legend>Participating ministry groups</legend>';
         foreach ($enabled as $g) echo '<p><label><input type="checkbox" name="session[groups][]" value="'.esc_attr($g['id']).'"> '.esc_html($g['name']).'</label></p>';
-        echo '</fieldset><button class="surfside-staff-button" type="submit">Create session</button></form></details>';
-    } else echo '<p>Enable at least one ministry group in Settings before creating a session.</p>';
+        echo '</fieldset><button class="surfside-staff-button" type="submit">Create service or event</button></form></details>';
+    } else echo '<p>Enable at least one ministry group in Settings before creating a service or event.</p>';
     $names=array_column($groups,'name','id'); $now=gmdate('Y-m-d H:i:s');
     foreach ($rows as $row) {
         $status=surfside_kids_session_status($row,$now);
@@ -184,7 +184,7 @@ function surfside_kids_sessions_panel($result='') {
         echo '<div class="surfside-kids-setting-summary"><strong>'.esc_html($row['name']).'</strong><span>'.esc_html(ucfirst($status)).'</span></div>';
         echo '<p>'.esc_html(surfside_kids_session_local($row['starts_at'])).' · '.esc_html(implode(', ',$labels)).'</p>';
         echo '<p>Check-in: '.esc_html(surfside_kids_session_local($row['opens_at'])).' – '.esc_html(surfside_kids_session_local($row['closes_at'])).'</p>';
-        foreach (array('open'=>'Open now','close'=>'Close session') as $action=>$label) {
+        foreach (array('open'=>'Open check-in now','close'=>'Close check-in') as $action=>$label) {
             if (surfside_kids_session_transition($row,$action,$now)===null) continue;
             echo '<form method="post" action="'.esc_url(surfside_kids_dashboard_url('sessions')).'"><input type="hidden" name="surfside_kids_action" value="session_'.esc_attr($action).'">';
             echo '<input type="hidden" name="session_id" value="'.esc_attr($row['id']).'"><input type="hidden" name="session_revision" value="'.esc_attr($row['revision']).'">';
@@ -192,6 +192,6 @@ function surfside_kids_sessions_panel($result='') {
             echo '<button class="surfside-staff-button-secondary" type="submit">'.esc_html($label).'</button></form>';
         }
     }
-    if (!$rows) echo '<p>No test sessions yet.</p>';
+    if (!$rows) echo '<p>No test services or events yet.</p>';
     echo '</section>';
 }
