@@ -38,6 +38,10 @@ function surfside_kids_web_phone_rate_limit($cookie,$expires,$now) {
     $key='surfside_kids_web_phone_'.hash_hmac('sha256',$cookie,wp_salt('auth'));
     $count=get_transient($key);
     if ($count===false) $count=0;
+    // WordPress database-backed transients return scalar integers as strings
+    // on subsequent requests; object caches may preserve the integer type.
+    // Accept only canonical bounded counter representations, not arbitrary casts.
+    if (is_string($count) && preg_match('/\\A(?:[0-9]|10)\\z/',$count)) $count=(int)$count;
     if (!is_int($count) || $count<0 || $count>=10 || $expires<=$now) return false;
     return set_transient($key,$count+1,$expires-$now);
 }
