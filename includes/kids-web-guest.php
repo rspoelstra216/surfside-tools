@@ -9,6 +9,10 @@ function surfside_kids_web_guest_phone($state) {
         hash_equals($state['phone_hash'] ?? '',surfside_kids_web_returning_phone_hash($phone)) ? $phone : null;
 }
 
+function surfside_kids_web_guest_proof($cookie,$phone) {
+    return hash_hmac('sha256','surfside-kids-guest-form|'.$cookie.'|'.$phone,wp_salt('auth'));
+}
+
 function surfside_kids_web_guest_fields($raw,$phone) {
     if (!is_array($raw) || ($raw['confirm_authority'] ?? null)!=='1' ||
         !is_array($raw['guardian'] ?? null) || !is_array($raw['children'] ?? null) ||
@@ -118,7 +122,8 @@ function surfside_kids_web_guest_submit($cookie,$raw,$origin,$fetch_site,$now=nu
         !hash_equals(surfside_kids_web_phone_csrf($cookie),$raw['surfside_kids_web_csrf'])) return array('status'=>403);
     $state=surfside_kids_web_returning_state($cookie,$now);
     $phone=surfside_kids_web_guest_phone($state);
-    if ($phone===null) return array('status'=>409);
+    if ($phone===null || !is_string($raw['guest_proof'] ?? null) ||
+        !hash_equals(surfside_kids_web_guest_proof($cookie,$phone),$raw['guest_proof'])) return array('status'=>409);
     if (!surfside_kids_web_phone_rate_limit($cookie,$context['expires_at'],$now)) return array('status'=>429);
     $data=surfside_kids_web_guest_fields($raw,$phone);
     if ($data===null) return array('status'=>400);
@@ -131,6 +136,7 @@ function surfside_kids_web_guest_submit($cookie,$raw,$origin,$fetch_site,$now=nu
     $fields=array('guardian_last'=>$next['confirmed_surname']);
     if (surfside_kids_web_returning_match($next,$fields,$guardian)!==true ||
         $guardian['id']!==$next['confirmed_guardian']) return array('status'=>409);
+    if (surfside_kids_web_returning_state($cookie,time())!==$state) return array('status'=>409);
     $remaining=$next['expires']-time();
     if ($remaining<=0 || !set_transient(surfside_kids_web_returning_key($cookie),$next,$remaining)) return array('status'=>409);
     $options=surfside_kids_web_selection_options($next,$fields,$guardian,time());
@@ -145,9 +151,11 @@ function surfside_kids_web_guest_value($raw,$key,$limit=500) {
 
 function surfside_kids_web_guest_form($cookie,$phone,$groups,$raw=array()) {
     $g=$raw['guardian'] ?? array();
+    $raw_children=is_array($raw['children'] ?? null)?$raw['children']:array();
     ?>
     <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>" class="kids-web-guest">
         <input type="hidden" name="step" value="guest">
+        <input type="hidden" name="guest_proof" value="<?php echo esc_attr(surfside_kids_web_guest_proof($cookie,$phone)); ?>">
         <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
         <h3>Parent / guardian</h3>
         <label>First name<input name="guardian[first_name]" autocomplete="given-name" maxlength="100" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'first_name',100)); ?>" required></label>
@@ -156,7 +164,7 @@ function surfside_kids_web_guest_form($cookie,$phone,$groups,$raw=array()) {
         <label>Email (optional)<input type="email" name="guardian[email]" autocomplete="email" maxlength="254" value="<?php echo esc_attr(surfside_kids_web_guest_value($g,'email',254)); ?>"></label>
         <h3>Children</h3>
         <?php for ($i=0;$i<8;$i++):
-            $child=$raw['children'][$i] ?? array();
+            $child=$raw_children[$i] ?? array();
             $prefix='children['.$i.']';
             $open=$i===0 || surfside_kids_web_guest_value($child,'first_name',100)!=='' || surfside_kids_web_guest_value($child,'last_name',100)!=='';
         ?>
