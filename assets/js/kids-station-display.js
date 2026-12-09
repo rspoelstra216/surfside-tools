@@ -57,6 +57,7 @@
         const name = get('station-name'), location = get('station-location'), countdown = get('station-countdown');
         const fullscreenButton = get('station-fullscreen');
         const interactive = get('station-interactive'), kioskProof = get('station-kiosk-proof');
+        if (interactive && kioskProof) { interactive.hidden = true; kioskProof.value = ''; }
         let failures = 0;
         let active = true, stationId = null, pairing = false, controller = null, generation = 0, timer = null, clock = null, deadline = 0;
         const endpoint = new URL(root.dataset.endpoint, win.location.href);
