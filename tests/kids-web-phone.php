@@ -42,11 +42,21 @@ foreach (array('',null,array(),'321555012','3215550123 x5','+44 1234567890','321
     expect(surfside_kids_web_phone_normalize($phone),null,'invalid phone rejected');
 $origin='https://surfsidefellowship.org';
 $raw=array('phone'=>'(321) 555-0123','csrf'=>surfside_kids_web_phone_csrf('valid-session'));
-expect(surfside_kids_web_phone_submit('valid-session',$raw,'https://evil.example',1000),array('status'=>403),'foreign origin denied');
+expect(surfside_kids_web_phone_submit('valid-session',$raw,'https://evil.example',1000),array('status'=>403,'reference'=>'W02'),'foreign origin denied');
 expect(surfside_kids_web_phone_submit('bad-session',$raw,$origin,1000),array('status'=>401),'invalid session denied');
 expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1900),array('status'=>401),'expired session denied');
-expect(surfside_kids_web_phone_submit('valid-session',array('phone'=>'3215550123','csrf'=>'bad'),$origin,1000),array('status'=>403),'CSRF denied');
+expect(surfside_kids_web_phone_submit('valid-session',array('phone'=>'3215550123','csrf'=>'bad'),$origin,1000),array('status'=>403,'reference'=>'W04'),'CSRF denied');
+expect(surfside_kids_web_phone_submit('valid-session',$raw,'null',1000,'cross-site'),array('status'=>403,'reference'=>'W02'),'opaque origin with cross-site metadata denied');
+expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1000,'same-site'),array('status'=>403,'reference'=>'W02'),'sibling origin metadata denied');
+expect(surfside_kids_web_phone_submit('valid-session',array('phone'=>'3215550123','csrf'=>'bad'),'',1000),array('status'=>403,'reference'=>'W04'),'absent Origin does not bypass CSRF');
+expect(surfside_kids_web_phone_submit('valid-session',array('phone'=>'3215550123'),'null',1000),array('status'=>403,'reference'=>'W03'),'missing form proof denied');
+expect(surfside_kids_web_phone_submit('bad-session',$raw,'',1000),array('status'=>401),'absent Origin does not bypass station session');
 expect($wpdb->reads,0,'invalid requests never query families');
+$wpdb->rows=array('test-family');
+expect(surfside_kids_web_phone_submit('valid-session',$raw,'null',1000,'same-origin'),array('status'=>200),'opaque Origin with valid session and proof accepted');
+expect(surfside_kids_web_phone_submit('valid-session',$raw,'',1000),array('status'=>200),'omitted browser headers with valid session and proof accepted');
+expect(surfside_kids_web_phone_submit('valid-session',$raw+array('middleware_field'=>'ignored'),$origin,1000,'same-origin'),array('status'=>200),'incidental bounded form fields ignored');
+$transients=array();
 foreach (array(array(),array('family-secret'),array('family-secret','other-secret')) as $rows) {
     $wpdb->rows=$rows;
     expect(surfside_kids_web_phone_submit('valid-session',$raw,$origin,1000),array('status'=>200),'public result identical for all match outcomes');
