@@ -92,7 +92,8 @@ function surfside_kids_web_entry_document() {
         if ($context && $method==='POST') {
             $length=(int)($_SERVER['CONTENT_LENGTH'] ?? 0);
             $lookup=$length>1024?array('status'=>400):surfside_kids_web_phone_submit(
-                $cookie,wp_unslash($_POST),$_SERVER['HTTP_ORIGIN'] ?? '');
+                $cookie,wp_unslash($_POST),$_SERVER['HTTP_ORIGIN'] ?? '',null,
+                $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '');
             status_header($lookup['status']);
             $messages=array(
                 200=>'Phone lookup complete. Please ask a volunteer to continue check-in.',
@@ -103,6 +104,7 @@ function surfside_kids_web_entry_document() {
                 503=>'Phone lookup is temporarily unavailable. Please ask a volunteer for assistance.',
             );
             $message=$messages[$lookup['status']];
+            if (isset($lookup['reference'])) $message.=' (Reference: '.$lookup['reference'].')';
             if (in_array($lookup['status'],array(401,403,429),true)) $context=null;
         }
     }
