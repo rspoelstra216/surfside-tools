@@ -117,7 +117,7 @@ function surfside_kids_web_selection_submit($cookie,$raw,$origin,$fetch_site,$no
 
 function surfside_kids_web_selection_form($options,$cookie) {
     if (!$options) {
-        echo '<p>No check-in session is currently open. Please try again when check-in opens.</p>';
+        echo '<p>Check-in is not open right now. Please try again when check-in opens.</p>';
         return;
     }
     foreach ($options as $session) : ?>
@@ -147,7 +147,7 @@ function surfside_kids_web_selection_form($options,$cookie) {
                 </div>
             <?php endforeach; ?>
             <?php if ($available) : ?><button type="submit">Check In</button>
-            <?php else : ?><p>No children are available for check-in in this session.</p><?php endif; ?>
+            <?php else : ?><p>No children are available for check-in for this service or event.</p><?php endif; ?>
         </form>
     <?php endforeach;
 }
