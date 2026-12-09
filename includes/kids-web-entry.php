@@ -53,11 +53,38 @@ function surfside_kids_web_referrer_policy($value) {
     return $value==='1' ? 'same-origin' : 'no-referrer';
 }
 
+/** Mirror the established staff-route cache bypass, including anonymous
+ * requests. The form contains a credential-bound token and is never shared.
+ */
+function surfside_kids_web_mark_uncacheable() {
+    if (!isset($_GET['surfside_kids_checkin'])) return;
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE',true);
+    do_action('litespeed_control_set_nocache','Surfside Kids browser check-in');
+}
+add_action('init','surfside_kids_web_mark_uncacheable',0);
+
+function surfside_kids_web_send_no_store_headers() {
+    if (!isset($_GET['surfside_kids_checkin']) || headers_sent()) return;
+    nocache_headers();
+    header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0',true);
+    header('Surrogate-Control: no-store',true);
+    header('Pragma: no-cache',true);
+    header('Expires: Wed, 11 Jan 1984 05:00:00 GMT',true);
+}
+add_action('send_headers','surfside_kids_web_send_no_store_headers',100);
+
+/** Public, independent cache buster, not a session ID or authorization proof.
+ * Avoid reusing any previously cached clean form URL after a scan or retry.
+ */
+function surfside_kids_web_fresh_form_url() {
+    return SURFSIDE_KIDS_WEB_ENTRY.'1&view='.bin2hex(random_bytes(16));
+}
+
 function surfside_kids_web_entry_document() {
     if (!isset($_GET['surfside_kids_checkin'])) return;
     // This early exit is strictly scoped to the explicit entry parameter.
-    nocache_headers();
-    header('Cache-Control: private, no-store, max-age=0',true);
+    surfside_kids_web_mark_uncacheable();
+    surfside_kids_web_send_no_store_headers();
     header('Referrer-Policy: '.surfside_kids_web_referrer_policy($_GET['surfside_kids_checkin']),true);
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
@@ -80,7 +107,7 @@ function surfside_kids_web_entry_document() {
         if ($session && setcookie(SURFSIDE_KIDS_WEB_COOKIE,$session,array('expires'=>time()+SURFSIDE_KIDS_WEB_TTL,
             'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax'))) {
             // Remove the QR token from the visible URL before the next step.
-            wp_safe_redirect(SURFSIDE_KIDS_WEB_ENTRY.'1',303);
+            wp_safe_redirect(surfside_kids_web_fresh_form_url(),303);
             exit;
         }
         status_header(400);
@@ -132,17 +159,19 @@ function surfside_kids_web_entry_document() {
             <?php endif; ?>
             <?php if (($lookup['status'] ?? null)!==200) : ?>
                 <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>">
-                    <input type="hidden" name="csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
+                    <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
                     <label>Phone number
                         <input type="tel" name="phone" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="(321) 555-0123" required>
                     </label>
                     <button type="submit">Continue</button>
                 </form>
             <?php else : ?>
-                <p><a href="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>">Start phone lookup again</a></p>
+                <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Start phone lookup again</a></p>
             <?php endif; ?>
             <p class="preview">Development preview — test family lookup only.</p>
             <p>Guest registration, child selection and web check-in are not enabled yet. No attendance has been recorded and no labels have been printed.</p>
+        <?php elseif (in_array($lookup['reference'] ?? '',array('W04A','W04B'),true)): ?>
+            <p><a href="<?php echo esc_url(surfside_kids_web_fresh_form_url()); ?>">Reload phone entry</a></p>
         <?php endif; ?>
     </section>
 </main>

@@ -59,11 +59,14 @@ function surfside_kids_web_phone_submit($cookie,$raw,$origin,$now=null,$fetch_si
     // Process only our two named fields. Ignore incidental fields added by
     // middleware; the document handler already bounds the entire POST body.
     if (!is_array($raw) || !is_string($raw['phone'] ?? null) ||
-        !is_string($raw['csrf'] ?? null)) {
+        !is_string($raw['surfside_kids_web_csrf'] ?? null)) {
         return array('status'=>403,'reference'=>'W03');
     }
-    if (strlen($raw['csrf'])!==64 || !hash_equals(surfside_kids_web_phone_csrf($cookie),$raw['csrf'])) {
-        return array('status'=>403,'reference'=>'W04');
+    if (!preg_match('/\A[0-9a-f]{64}\z/',$raw['surfside_kids_web_csrf'])) {
+        return array('status'=>403,'reference'=>'W04A');
+    }
+    if (!hash_equals(surfside_kids_web_phone_csrf($cookie),$raw['surfside_kids_web_csrf'])) {
+        return array('status'=>403,'reference'=>'W04B');
     }
     if (!surfside_kids_web_phone_rate_limit($cookie,$context['expires_at'],$now)) return array('status'=>429);
     $phone=surfside_kids_web_phone_normalize($raw['phone']);
