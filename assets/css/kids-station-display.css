@@ -46,3 +46,13 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
 .kids-web-checkin .kids-web-ministry select { min-width: 0; font-size: 1rem; }
 .kids-web-checkin .kids-web-child > p { grid-column: 1 / -1; margin: .3rem 0; }
 @media (max-width: 360px) { .kids-web-checkin .kids-web-child { grid-template-columns: 1fr; gap: .1rem; } }
+
+.kids-web-guest { gap: .75rem; }
+.kids-web-guest h3 { margin: .4rem 0 0; }
+.kids-web-guest input, .kids-web-guest select, .kids-web-guest textarea { min-width: 0; max-width: 100%; }
+.kids-web-guest select, .kids-web-guest textarea { width: 100%; padding: .6rem; min-height: 44px; border: 1px solid #8d9fab; border-radius: .6rem; background: white; color: #17212b; font: inherit; }
+.kids-web-guest input[readonly] { background: #eef3f5; }
+.kids-web-guest-child { border: 1px solid #dce6eb; border-radius: .65rem; padding: .75rem; }
+.kids-web-guest-child summary { font-weight: 700; cursor: pointer; padding: .3rem 0; }
+.kids-web-guest-fields { display: grid; gap: .7rem; margin-top: .6rem; }
+.kids-web-guest .kids-web-add-child { background: white; color: #176a9a; }
