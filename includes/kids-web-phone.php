@@ -15,7 +15,7 @@ function surfside_kids_web_phone_csrf($cookie) {
 }
 
 /** The result is server-side classification only, never family identifiers. */
-function surfside_kids_web_phone_match($phone) {
+function surfside_kids_web_phone_candidates($phone) {
     if (surfside_kids_web_phone_normalize($phone)!==$phone || $phone===null) return null;
     global $wpdb;
     $t=surfside_kids_family_table_names();
@@ -28,7 +28,7 @@ function surfside_kids_web_phone_match($phone) {
         WHERE f.is_test=1 AND $clean IN (%s,%s,%s) LIMIT 2",
         $phone,'1'.$phone,'+1'.$phone));
     if ($wpdb->last_error || !is_array($rows)) return null;
-    return count($rows)===0?'none':(count($rows)===1?'matched':'ambiguous');
+    return $rows;
 }
 
 function surfside_kids_web_phone_rate_limit($cookie,$expires,$now) {
@@ -71,8 +71,9 @@ function surfside_kids_web_phone_submit($cookie,$raw,$origin,$now=null,$fetch_si
     if (!surfside_kids_web_phone_rate_limit($cookie,$context['expires_at'],$now)) return array('status'=>429);
     $phone=surfside_kids_web_phone_normalize($raw['phone']);
     if ($phone===null) return array('status'=>400);
-    $match=surfside_kids_web_phone_match($phone);
-    if ($match===null) return array('status'=>503);
+    $ids=surfside_kids_web_phone_candidates($phone);
+    if ($ids===null || !surfside_kids_web_returning_begin($cookie,$phone,$ids,$context['expires_at'],$now)) return array('status'=>503);
+    $match=count($ids)===0?'none':(count($ids)===1?'matched':'ambiguous');
     // Only an authenticated Tools administrator may see the test match category.
     // Public visitors receive exactly the same success response for every match
     // outcome. No child names, family IDs, contact fields or authority are issued.
