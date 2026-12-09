@@ -11,6 +11,7 @@ $_POST = array();
 
 function check($value, $message) { if (!$value) throw new RuntimeException($message); }
 function add_action(...$args) {}
+function add_filter(...$args) {}
 function add_shortcode(...$args) {}
 function register_setting(...$args) {}
 function apply_filters($name, $value) { return $value; }
