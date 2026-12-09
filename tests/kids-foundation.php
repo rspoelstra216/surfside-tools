@@ -2568,7 +2568,7 @@ echo "Station pairing and rotating scan token checks passed.\n";
 
 
 // Persistent browser pairing is separate from the manually entered station secret.
-function home_url($path='/') { return 'https://example.test'.$path; }
+function home_url($path='/') { return ($GLOBALS['fixture_home_origin'] ?? 'https://example.test').$path; }
 class KidsStationBrowserRequest extends KidsStationRequest {
     public $origin='https://example.test';
     public function get_header($name) { return $name==='origin'?$this->origin:parent::get_header($name); }
@@ -2977,6 +2977,79 @@ expect(is_wp_error(surfside_kids_parent_checkin_complete($claims,array_replace($
 surfside_kids_register_completion_route();
 expect($routes['surfside/v1/kids-family/checkin/complete']['methods'],'POST','completion POST only');
 echo "Station-authorized completion checks passed.\n";
+
+// Browser completion exercises the same transaction and outbox without a Firebase actor.
+class KidsWebCompletionFixture extends KidsCompletionFixture {
+    public function get_results($query,$mode) {
+        if (is_array($query) && str_starts_with($query[0],'SELECT g.id,g.phone')) {
+            $result=array();
+            foreach ($this->rows['fixture_surfside_kids_family_guardians'] ?? array() as $m) {
+                if ($m['family_id']!==$query[1][0]) continue;
+                foreach ($this->rows['fixture_surfside_kids_guardians'] ?? array() as $g)
+                    if ($g['id']===$m['guardian_id'] && $g['last_name']===$query[1][1])
+                        $result[]=array('id'=>$g['id'],'phone'=>$g['phone']);
+            }
+            return $result;
+        }
+        if (is_array($query) && str_starts_with($query[0],'SELECT c.id') && str_contains($query[0],"e.kind='guardian_checkin'")) {
+            $result=array();
+            foreach ($this->rows['fixture_surfside_kids_safety_events'] ?? array() as $e)
+                if ($e['family_id']===$query[1][0] && $e['subject_id']===$query[1][1] &&
+                    $e['kind']==='guardian_checkin' && $e['state']==='granted') $result[]=array('id'=>$e['child_id']);
+            return array_slice($result,0,1);
+        }
+        return parent::get_results($query,$mode);
+    }
+}
+$fixture_home_origin='https://surfsidefellowship.org';
+$wpdb=new KidsWebCompletionFixture();
+$raw=$parent_raw;
+$raw['guardian']['phone']='3215550123';
+$a=surfside_kids_parent_register($hash_a,$raw);
+$b=surfside_kids_parent_register($hash_b,$raw);
+$account=surfside_kids_parent_account($hash_a);
+$family=$account['family_id']; $guardian=$account['guardian_id'];
+$child=$a['children'][0]['id']; $other=$b['children'][0]['id'];
+$session=str_repeat('7',32);
+$wpdb->rows['fixture_surfside_kids_sessions']=array(array('id'=>$session,'state'=>'open',
+    'opens_at'=>gmdate('Y-m-d H:i:s',time()-3600),'closes_at'=>gmdate('Y-m-d H:i:s',time()+3600),'group_ids'=>'[1,3]'));
+$wpdb->station_rows[1]=array('id'=>1,'slug'=>'test-one','name'=>'Test station','location'=>'Lobby','enabled'=>1,'mode'=>'qr_only','printer_id'=>1);
+$wpdb->printer_rows[1]=array('id'=>1,'slug'=>'kids-printer-1','profile'=>'ql820nwbc-dk1234','enabled'=>1);
+$role='kids-manager'; $logged_in=true; $ssl=true;
+expect(surfside_kids_station_pair(1,str_repeat('d',64)),'station_paired','web station paired');
+$now=time();
+$scan=surfside_kids_station_scan_token(1,$wpdb->station_credentials[1]['generation'],$now);
+$cookie=surfside_kids_web_issue($scan,$now);
+expect(is_string($cookie),true,'browser station issued');
+$one=array(array('child_id'=>$child,'group_id'=>'1'));
+$before=$wpdb->rows;
+expect(is_wp_error(surfside_kids_record_web_test_attendance($cookie,$session,$one)),true,'no confirmed family denied');
+$state=array('family'=>$family,'phone_hash'=>surfside_kids_web_returning_phone_hash('3215550123'),
+    'expires'=>$now+900,'confirmed_surname'=>$raw['guardian']['last_name'],'confirmed_guardian'=>$guardian);
+set_transient(surfside_kids_web_returning_key($cookie),$state,900);
+expect(is_wp_error(surfside_kids_record_web_test_attendance($cookie,$session,array(array('child_id'=>$other,'group_id'=>'1')))),true,'browser cannot record another family');
+$wpdb->fail_table='fixture_surfside_kids_print_intents';
+expect(is_wp_error(surfside_kids_record_web_test_attendance($cookie,$session,$one)),true,'browser outbox failure aborts');
+expect($wpdb->rows,$before,'browser failed print intent rolls back all attendance');
+$wpdb->fail_table='';
+$wpdb->station_reads=0; $wpdb->expire_before_commit=true;
+expect(is_wp_error(surfside_kids_record_web_test_attendance($cookie,$session,$one)),true,'browser station lost before commit');
+expect($wpdb->rows,$before,'browser late station failure rolls back');
+$wpdb->expire_before_commit=false;
+$receipt=surfside_kids_record_web_test_attendance($cookie,$session,$one);
+expect(is_wp_error($receipt),false,'browser completes test attendance');
+expect($receipt['new_count'],1,'one browser attendance');
+expect($wpdb->rows['fixture_surfside_kids_attendance'][0]['actor_firebase_hash'],'','browser has no invented Firebase actor');
+expect($wpdb->rows['fixture_surfside_kids_attendance'][0]['guardian_id'],$guardian,'browser records matched guardian');
+expect($wpdb->rows['fixture_surfside_kids_print_intents'][0]['state'],'auto_pending','browser requests automatic printing');
+expect($wpdb->rows['fixture_surfside_kids_print_intents'][0]['label_count'],2,'child and guardian tags');
+$before=$wpdb->rows;
+expect(surfside_kids_record_web_test_attendance($cookie,$session,$one)['new_count'],0,'browser replay idempotent');
+expect($wpdb->rows,$before,'browser replay does not enqueue twice');
+$wpdb->station_credentials[1]['generation']=str_repeat('f',32);
+expect(is_wp_error(surfside_kids_record_web_test_attendance($cookie,$session,$one)),true,'rotated station denies browser');
+unset($fixture_home_origin);
+echo "Browser attendance and automatic print intent checks passed.\n";
 
 // Health reporting is scoped, read-only and independent of dispatch.
 $health_printers=array(
