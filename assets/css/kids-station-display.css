@@ -24,3 +24,13 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
 .actions { display: flex; flex-wrap: wrap; gap: .65rem; justify-content: center; margin-top: 1rem; }
 .actions button { background: transparent; color: #0f4f75; }
 @media (max-height: 600px) and (orientation: landscape) { main { justify-content: flex-start; padding: .8rem; gap: .5rem; } .qr-frame { width: min(100%, 300px); } }
+
+/* Compact browser family selection; station pairing inputs remain unchanged. */
+.kids-web-selection { gap: .65rem; }
+.kids-web-selection h3 { margin: .5rem 0 0; text-align: center; }
+.kids-web-child { border: 1px solid #dce6eb; border-radius: .65rem; padding: .7rem; display: grid; gap: .4rem; }
+.kids-web-child-toggle { display: flex; align-items: center; gap: .65rem; min-height: 44px; }
+.kids-web-child-toggle input { width: 1.35rem; min-height: 0; height: 1.35rem; margin: 0; accent-color: #176a9a; flex: none; }
+.kids-web-ministry { font-size: .9rem; }
+.kids-web-ministry select { width: 100%; min-height: 44px; border: 1px solid #8d9fab; border-radius: .6rem; padding: .5rem; font: inherit; background: white; color: #17212b; }
+.kids-web-ministry select:focus-visible { outline: 3px solid #0f4f75; outline-offset: 3px; }
