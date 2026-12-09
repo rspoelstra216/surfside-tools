@@ -121,7 +121,7 @@ function surfside_kids_web_selection_form($options,$cookie) {
         return;
     }
     foreach ($options as $session) : ?>
-        <form method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'1'); ?>" class="kids-web-selection">
+        <form method="post" <?php if (surfside_kids_kiosk_requested()) echo 'autocomplete="off"'; ?> action="<?php echo esc_url(surfside_kids_web_form_action()); ?>" class="kids-web-selection">
             <h3><?php echo esc_html($session['name']); ?></h3>
             <input type="hidden" name="step" value="selection">
             <input type="hidden" name="session_id" value="<?php echo esc_attr($session['id']); ?>">
