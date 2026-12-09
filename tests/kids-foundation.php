@@ -11,6 +11,7 @@ function get_option($key, $default = false) {
 }
 $preview_transients=array();
 function get_transient($key) { return $GLOBALS['preview_transients'][$key]['value'] ?? false; }
+function delete_transient($key) { unset($GLOBALS['preview_transients'][$key]); return true; }
 function set_transient($key,$value,$ttl) { $GLOBALS['preview_transients'][$key]=array('value'=>$value,'ttl'=>$ttl); return true; }
 function is_user_logged_in() { return $GLOBALS['logged_in']; }
 function current_user_can($key) { return $GLOBALS['logged_in'] && $key === 'upload_files'; }
@@ -2609,6 +2610,34 @@ $next=surfside_kids_browser_issue($context);
 expect($next!==$browser,true,'new pairing generates new browser token');
 expect(is_wp_error(surfside_kids_browser_context($browser)),true,'new pairing supersedes old browser');
 expect(surfside_kids_browser_context($next)['station']['id'],1,'new browser works');
+$fixture_home_origin='https://surfsidefellowship.org';
+$_COOKIE[SURFSIDE_KIDS_BROWSER_COOKIE]=$next;
+$proof=surfside_kids_kiosk_proof($next);
+expect(surfside_kids_kiosk_issue($next,$proof),null,'QR-only station cannot start kiosk');
+$wpdb->rows[1]['mode']='interactive';
+expect(surfside_kids_kiosk_issue($next,'bad'),null,'kiosk start requires paired form proof');
+expect(surfside_kids_kiosk_issue($browser,surfside_kids_kiosk_proof($browser)),null,'superseded pairing cannot start kiosk');
+$kiosk_now=time();
+$kiosk=surfside_kids_kiosk_issue($next,$proof,$kiosk_now);
+expect(is_string($kiosk),true,'paired interactive station issues kiosk token');
+expect(str_starts_with($kiosk,'v2.'),true,'separate kiosk token version');
+expect((int)surfside_kids_web_context($kiosk,$kiosk_now)['station']['id'],1,'kiosk bound to paired station');
+expect(surfside_kids_web_context($kiosk,$kiosk_now+900),null,'kiosk hard expiration enforced');
+unset($_COOKIE[SURFSIDE_KIDS_BROWSER_COOKIE]);
+expect(surfside_kids_web_context($kiosk,$kiosk_now),null,'kiosk cannot transfer to unpaired browser');
+$_COOKIE[SURFSIDE_KIDS_BROWSER_COOKIE]=$next;
+$new_kiosk=surfside_kids_kiosk_issue($next,$proof,$kiosk_now);
+expect(surfside_kids_web_context($kiosk,$kiosk_now),null,'new family invalidates previous kiosk token');
+expect(is_array(surfside_kids_web_context($new_kiosk,$kiosk_now)),true,'new kiosk session valid');
+$wpdb->rows[1]['mode']='qr_only';
+expect(surfside_kids_web_context($new_kiosk,$kiosk_now),null,'mode change disables kiosk');
+$wpdb->rows[1]['mode']='interactive';
+surfside_kids_kiosk_forget($next,$new_kiosk);
+expect(surfside_kids_web_context($new_kiosk,$kiosk_now),null,'reset invalidates kiosk session');
+expect(is_array(surfside_kids_browser_context($next)),true,'reset preserves station pairing');
+$wpdb->rows[1]['mode']='qr_only';
+unset($fixture_home_origin);
+$_COOKIE[SURFSIDE_KIDS_BROWSER_COOKIE]=$browser;
 expect(surfside_kids_station_pair(1,$replacement),'station_paired','station administrator rotates secret');
 expect(is_wp_error(surfside_kids_browser_context($next)),true,'secret rotation invalidates persistent browser');
 expect(surfside_kids_browser_issue($context),null,'stale pairing context cannot issue a new browser credential');

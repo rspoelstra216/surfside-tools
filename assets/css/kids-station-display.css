@@ -56,3 +56,9 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
 .kids-web-guest-child summary { font-weight: 700; cursor: pointer; padding: .3rem 0; }
 .kids-web-guest-fields { display: grid; gap: .7rem; margin-top: .6rem; }
 .kids-web-guest .kids-web-add-child { background: white; color: #176a9a; }
+
+#station-interactive { max-width: 28rem; margin: .75rem auto; text-align: center; gap: .2rem; }
+#station-interactive button { font-size: 1.2rem; min-height: 60px; }
+.kids-web-kiosk #station-setup { max-width: 42rem; }
+.kids-web-kiosk input:not([type="checkbox"]), .kids-web-kiosk select, .kids-web-kiosk button { min-height: 52px; }
+.kids-web-kiosk a { display: inline-block; padding: .5rem; }

@@ -32,19 +32,20 @@ function surfside_kids_completion_station($token,$marker,&$station_row=null) {
 function surfside_kids_completion_web_station($cookie,$marker,&$station_row=null,$now=null) {
     $now=$now ?? time();
     if (!is_ssl() || !surfside_kids_operational() || !surfside_kids_web_qr_enabled() ||
-        !is_string($cookie) || !preg_match('/\Av1\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,10})\.([0-9a-f]{32})\.([0-9a-f]{64})\z/',$cookie,$p)) return null;
-    $expires=(int)$p[2];
+        !is_string($cookie) || !preg_match('/\A(v[12])\.([1-9][0-9]{0,17})\.([1-9][0-9]{0,10})\.([0-9a-f]{32})\.([0-9a-f]{64})\z/',$cookie,$p)) return null;
+    $expires=(int)$p[3];
     if ($expires<=$now || $expires>$now+SURFSIDE_KIDS_WEB_TTL) return null;
-    $id=(int)$p[1];
+    $id=(int)$p[2];
     $record=surfside_kids_station_credential_row($id,$marker);
-    if (!surfside_kids_station_credential_valid($record) ||
-        !hash_equals(surfside_kids_web_sign('v1.'.$p[1].'.'.$p[2].'.'.$p[3],$record['generation']),$p[4])) return null;
+    if (!surfside_kids_station_credential_valid($record)) return null;
     global $wpdb;
     $t=surfside_kids_table_names();
     $station=$wpdb->get_row($wpdb->prepare("SELECT id,enabled,mode,printer_id FROM {$t['stations']} WHERE id=%d
         AND @surfside_kids_registration=%s FOR UPDATE",$id,$marker),ARRAY_A);
     if ($wpdb->last_error || !$station || (int)$station['id']!==$id || (int)$station['enabled']!==1 ||
         !isset(surfside_kids_station_modes()[$station['mode']])) return null;
+    $generation=$p[1]==='v2' ? surfside_kids_kiosk_signing_generation($cookie,$station,$record['generation']) : $record['generation'];
+    if ($generation===null || !hash_equals(surfside_kids_web_sign(implode('.',array_slice($p,1,4)),$generation),$p[5])) return null;
     $station_row=$station;
     return $id;
 }

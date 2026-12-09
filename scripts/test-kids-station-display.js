@@ -169,6 +169,15 @@ async function main() {
     await settle();
     assert.equal(encoded, 'https://surfsidefellowship.org/?surfside_kids_checkin=' + token);
     assert.equal(universal.canvas.hidden, false);
+    assert.equal(universal.get('station-interactive').hidden, true, 'QR-only station hides local check-in');
+    universal.win.emit('online');
+    universal.pending[1].resolve({ ok: true, status: 200, json: async () => ({ ...response, mode: 'interactive', kiosk_proof: 'c'.repeat(64) }) });
+    await settle();
+    assert.equal(universal.get('station-interactive').hidden, false, 'interactive station offers local check-in');
+    assert.equal(universal.get('station-kiosk-proof').value, 'c'.repeat(64));
+    universal.win.emit('offline');
+    assert.equal(universal.get('station-interactive').hidden, true, 'offline station hides local check-in');
+    assert.equal(universal.get('station-kiosk-proof').value, '', 'clear proof when disconnected');
     const unsafe = fixture();
     unsafe.root.dataset.endpoint = 'https://third-party.test/qr';
     mount(unsafe.root, unsafe.doc, unsafe.win, encoder);

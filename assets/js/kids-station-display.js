@@ -56,6 +56,8 @@
         const canvas = get('station-qr'), placeholder = get('qr-placeholder'), status = get('station-status');
         const name = get('station-name'), location = get('station-location'), countdown = get('station-countdown');
         const fullscreenButton = get('station-fullscreen');
+        const interactive = get('station-interactive'), kioskProof = get('station-kiosk-proof');
+        if (interactive && kioskProof) { interactive.hidden = true; kioskProof.value = ''; }
         let failures = 0;
         let active = true, stationId = null, pairing = false, controller = null, generation = 0, timer = null, clock = null, deadline = 0;
         const endpoint = new URL(root.dataset.endpoint, win.location.href);
@@ -73,6 +75,7 @@
             placeholder.hidden = false;
             placeholder.textContent = message;
             countdown.textContent = '';
+            if (interactive && kioskProof) { interactive.hidden = true; kioskProof.value = ''; }
         }
         function cancel(message) {
             generation++;
@@ -159,6 +162,11 @@
                 status.textContent = 'Station connected.';
                 canvas.hidden = false;
                 placeholder.hidden = true;
+                if (interactive && kioskProof && universal && data.mode === 'interactive' &&
+                    typeof data.kiosk_proof === 'string' && /^[0-9a-f]{64}$/.test(data.kiosk_proof)) {
+                    kioskProof.value = data.kiosk_proof;
+                    interactive.hidden = false;
+                }
                 if (clock !== null) win.clearInterval(clock);
                 const tick = () => {
                     const remaining = deadline - win.performance.now();

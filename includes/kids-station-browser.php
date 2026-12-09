@@ -91,7 +91,10 @@ function surfside_kids_browser_qr($request) {
     $context=surfside_kids_browser_context($cookie);
     if (is_wp_error($context)) return $context;
     if (!surfside_kids_browser_set_cookie($cookie)) return surfside_kids_station_error(503);
-    return rest_ensure_response(surfside_kids_station_qr_payload($context));
+    $payload=surfside_kids_station_qr_payload($context);
+    if (surfside_kids_web_qr_enabled() && $context['station']['mode']==='interactive')
+        $payload['kiosk_proof']=surfside_kids_kiosk_proof($cookie);
+    return rest_ensure_response($payload);
 }
 
 function surfside_kids_register_browser_routes() {
