@@ -45,7 +45,7 @@ function surfside_kids_station_display_document() {
     <script defer src="<?php echo esc_url($qr); ?>"></script>
     <script defer src="<?php echo esc_url($script); ?>"></script>
 </head>
-<body>
+<body class="kids-station-home">
 <main id="kids-station" data-universal-qr="<?php echo surfside_kids_web_qr_enabled()?'1':'0'; ?>" data-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-qr')); ?>" data-pair-endpoint="<?php echo esc_url(rest_url('surfside/v1/kids-station/browser-pair')); ?>">
     <header><p class="eyebrow">SURFSIDE KIDS</p><h1 id="station-name">Check-in station</h1><p id="station-location"></p></header>
     <section id="station-setup" hidden aria-labelledby="setup-title">
@@ -59,14 +59,15 @@ function surfside_kids_station_display_document() {
     </section>
     <section id="station-display" hidden aria-labelledby="display-title">
         <h2 id="display-title">Scan to check in</h2>
-        <p class="subtitle">Scan with the Surfside app or your phone camera.</p>
-        <form id="station-interactive" method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'kiosk-start'); ?>" hidden autocomplete="off">
-            <input type="hidden" id="station-kiosk-proof" name="kiosk_proof" value="">
-            <button type="submit">Check in here</button>
-            <p class="subtitle">No smartphone needed. Use this screen to check in your family.</p>
-        </form>
+        <p class="subtitle">Use the Surfside app or your phone’s camera.</p>
         <div class="qr-frame"><canvas id="station-qr" hidden role="img" aria-label="Rotating station QR code"></canvas><p id="qr-placeholder">Connecting securely…</p></div>
         <p id="station-countdown"></p>
+        <form id="station-interactive" method="post" action="<?php echo esc_url(SURFSIDE_KIDS_WEB_ENTRY.'kiosk-start'); ?>" hidden autocomplete="off">
+            <input type="hidden" id="station-kiosk-proof" name="kiosk_proof" value="">
+            <p class="station-alternative"><span>or</span></p>
+            <p class="subtitle">Prefer to use this screen?</p>
+            <button type="submit">Check In Here</button>
+        </form>
         <p class="preview">Development preview — test families only.</p>
         <div class="actions"><button id="station-fullscreen" type="button">Full screen</button></div>
     </section>
