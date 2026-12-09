@@ -2515,6 +2515,9 @@ expect(surfside_kids_station_scan_validate($scan,$now)['id'],1,'valid station to
 expect(surfside_kids_web_referrer_policy($scan),'no-referrer','signed QR URL never sends referrer');
 expect(surfside_kids_web_referrer_policy('1'),'same-origin','clean form URL preserves same-origin POST Origin');
 expect(surfside_kids_web_referrer_policy(array('1')),'no-referrer','malformed query retains strict referrer policy');
+$form_url=surfside_kids_web_fresh_form_url();
+expect(preg_match('/^https:\/\/surfsidefellowship\.org\/\?surfside_kids_checkin=1&view=[0-9a-f]{32}$/D',$form_url),1,'clean independent cache-busting form URL');
+expect(surfside_kids_web_fresh_form_url()!==$form_url,true,'fresh URL per scan');
 $web_session=surfside_kids_web_issue($scan,$now);
 expect(is_string($web_session),true,'valid scan issues browser session');
 expect((int)surfside_kids_web_context($web_session,$now+120)['station']['id'],1,'browser station survives QR rotation');
