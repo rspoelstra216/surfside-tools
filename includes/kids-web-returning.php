@@ -114,8 +114,11 @@ function surfside_kids_web_returning_submit($cookie,$raw,$origin,$fetch_site,$no
     $result=array('status'=>200,'confirmed'=>$match);
     if ($selection_preview) {
         // Reset any previous selection proof on a new confirmation attempt.
-        unset($state['confirmed_surname']);
-        if ($match) $state['confirmed_surname']=$fields['guardian_last'];
+        unset($state['confirmed_surname'],$state['confirmed_guardian']);
+        if ($match) {
+            $state['confirmed_surname']=$fields['guardian_last'];
+            $state['confirmed_guardian']=$guardian['id'];
+        }
         $key=surfside_kids_web_returning_key($cookie);
         if (get_transient($key)!==$state && !set_transient($key,$state,$state['expires']-$now) &&
             get_transient($key)!==$state) return array('status'=>503);
