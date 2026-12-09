@@ -43,14 +43,27 @@ function surfside_kids_web_phone_rate_limit($cookie,$expires,$now) {
 }
 
 /** Return fixed status codes; never return submitted phone or matching IDs. */
-function surfside_kids_web_phone_submit($cookie,$raw,$origin,$now=null) {
+function surfside_kids_web_phone_submit($cookie,$raw,$origin,$now=null,$fetch_site='') {
     $now=$now ?? time();
-    if (!surfside_kids_web_qr_enabled() || $origin!=='https://surfsidefellowship.org') return array('status'=>403);
+    if (!surfside_kids_web_qr_enabled()) return array('status'=>403,'reference'=>'W01');
+    // A browser or privacy intermediary may suppress Origin or serialize it as
+    // null. Treat this as absent, never as proof of origin. Explicit foreign
+    // origins and cross-origin Fetch Metadata still fail closed. In all cases
+    // the signed station cookie and its secret-bound form token are mandatory.
+    if (!in_array($origin,array('https://surfsidefellowship.org','','null'),true) ||
+        !in_array($fetch_site,array('','same-origin'),true)) {
+        return array('status'=>403,'reference'=>'W02');
+    }
     $context=surfside_kids_web_context($cookie,$now);
     if (!$context) return array('status'=>401);
-    if (!is_array($raw) || count($raw)!==2 || !is_string($raw['phone'] ?? null) ||
-        !is_string($raw['csrf'] ?? null) || !hash_equals(surfside_kids_web_phone_csrf($cookie),$raw['csrf'])) {
-        return array('status'=>403);
+    // Process only our two named fields. Ignore incidental fields added by
+    // middleware; the document handler already bounds the entire POST body.
+    if (!is_array($raw) || !is_string($raw['phone'] ?? null) ||
+        !is_string($raw['csrf'] ?? null)) {
+        return array('status'=>403,'reference'=>'W03');
+    }
+    if (strlen($raw['csrf'])!==64 || !hash_equals(surfside_kids_web_phone_csrf($cookie),$raw['csrf'])) {
+        return array('status'=>403,'reference'=>'W04');
     }
     if (!surfside_kids_web_phone_rate_limit($cookie,$context['expires_at'],$now)) return array('status'=>429);
     $phone=surfside_kids_web_phone_normalize($raw['phone']);
