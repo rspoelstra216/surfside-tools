@@ -195,6 +195,12 @@ function surfside_kids_web_entry_document() {
             if (in_array($lookup['status'],array(401,403,429),true)) $context=null;
         }
     }
+    if ($kiosk && !empty($selection['completed'])) {
+        // A successful kiosk check-in ends its server-side family session now,
+        // not when the success-screen countdown finishes.
+        surfside_kids_kiosk_forget($_COOKIE[SURFSIDE_KIDS_BROWSER_COOKIE] ?? null,$cookie);
+        setcookie(SURFSIDE_KIDS_KIOSK_COOKIE,'',array('expires'=>time()-3600,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict'));
+    }
     if ($kiosk && !$context) $message='This kiosk session is unavailable or expired. Return to the station to begin again.';
     $reset_url=$kiosk?SURFSIDE_KIDS_WEB_ENTRY.'kiosk-reset':surfside_kids_web_fresh_form_url();
     $next=$context && ($lookup['status'] ?? null)===200 && !$returning && !$selection && !$guest;
@@ -253,7 +259,7 @@ function surfside_kids_web_entry_document() {
                 <?php surfside_kids_web_guest_form($cookie,$guest_phone,$guest_groups,$guest_raw); ?>
                 <p><a href="<?php echo esc_url($reset_url); ?>">Use a different phone number</a></p>
             <?php elseif (!$show_returning) : ?>
-                <form method="post" action="<?php echo esc_url(surfside_kids_web_form_action()); ?>">
+                <form method="post" <?php if ($kiosk) echo 'autocomplete="off"'; ?> action="<?php echo esc_url(surfside_kids_web_form_action()); ?>">
                     <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
                     <label>Phone number
                         <input type="tel" name="phone" inputmode="tel" autocomplete="<?php echo $kiosk?'off':'tel'; ?>" maxlength="32" placeholder="(321) 555-0123" required>
@@ -263,7 +269,7 @@ function surfside_kids_web_entry_document() {
             <?php else : ?>
                 <?php if (empty($returning['confirmed'])) : ?>
                 <p>Enter the last name of a guardian or child in your family.</p>
-                    <form method="post" action="<?php echo esc_url(surfside_kids_web_form_action()); ?>">
+                    <form method="post" <?php if ($kiosk) echo 'autocomplete="off"'; ?> action="<?php echo esc_url(surfside_kids_web_form_action()); ?>">
                         <input type="hidden" name="step" value="returning">
                         <input type="hidden" name="surfside_kids_web_csrf" value="<?php echo esc_attr(surfside_kids_web_phone_csrf($cookie)); ?>">
                         <label>Last name<input name="guardian_last" maxlength="100" autocomplete="<?php echo $kiosk?'off':'family-name'; ?>" autocapitalize="words" required></label>
