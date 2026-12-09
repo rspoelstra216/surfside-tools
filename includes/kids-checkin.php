@@ -529,7 +529,7 @@ function surfside_kids_foundation_shortcode() {
         </section>
         <?php if ($operational && (surfside_kids_can_manage() || $configure)) : ?>
             <nav class="surfside-kids-nav" aria-label="Surfside Kids">
-                <?php $views = array('printing'=>'Printing','settings'=>'Settings'); if (surfside_kids_can_manage() && is_ssl()) $views = array('families'=>'Families','sessions'=>'Sessions') + $views; foreach ($views as $key=>$label) : ?>
+                <?php $views = array('printing'=>'Printing','settings'=>'Settings'); if (surfside_kids_can_manage() && is_ssl()) $views = array('families'=>'Families','sessions'=>'Services & Events') + $views; foreach ($views as $key=>$label) : ?>
                     <a href="<?php echo esc_url(surfside_kids_dashboard_url($key)); ?>" <?php if ($view === $key) echo 'aria-current="page"'; ?>><?php echo esc_html($label); ?></a>
                 <?php endforeach; ?>
             </nav>
