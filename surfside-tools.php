@@ -122,5 +122,6 @@ require_once SURFSIDE_TOOLS_PATH . 'includes/home-latest-sermon.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/dashboard-overview.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/admin.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/kids-checkin.php';
+register_deactivation_hook(__FILE__, 'surfside_kids_print_alert_deactivate');
 require_once SURFSIDE_TOOLS_PATH . 'includes/staff-page-provisioning.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/staff-workspace-navigation.php';
