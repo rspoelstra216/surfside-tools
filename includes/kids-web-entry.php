@@ -160,20 +160,20 @@ function surfside_kids_web_entry_document() {
                 $message='This number is associated with more than one family. Please try another guardian phone number or ask a volunteer for assistance.';
             }
             if ($returning && $returning['status']===200) {
-                $message=$returning['confirmed']?'Select the children you are checking in and confirm their ministries.':'We could not confirm your family. Check your last name and phone number and try again.';
+                $message=$returning['confirmed']?'Select the children you are checking in and confirm their classes.':'We could not confirm your family. Check your last name and phone number and try again.';
             } elseif ($returning && $returning['status']===400) {
                 $message='Please enter your last name.';
             }
             if ($guest) {
                 if ($guest['status']===200) $message='Your family is registered! Select your children to check in.';
-                elseif ($guest['status']===400) $message='Please review the required fields, birth dates, ministries and allergy details for each child.';
+                elseif ($guest['status']===400) $message='Please review the required fields, birth dates, classes and allergy details for each child.';
                 elseif ($guest['status']===409) $message='Registration details changed or your family may already be saved. Enter your phone number again to continue.';
                 elseif ($guest['status']===503) $message='Registration could not be confirmed. Please start over with your phone number or ask a volunteer for assistance.';
             }
             if ($selection && $selection['status']===200) {
                 $message=!empty($selection['completed']) ?
                     'Your children are checked in! Collect any required labels at this station.' :
-                    'Select at least one available child and a ministry for each. Please review your selections.';
+                    'Select at least one available child and a class for each. Please review your selections.';
             }
             if ($selection && $selection['status']!==200) {
                 $message=$selection['status']===409 ?
