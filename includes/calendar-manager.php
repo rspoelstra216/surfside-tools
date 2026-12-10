@@ -166,7 +166,7 @@ function surfside_tools_calendar_event_occurrences($event, $range_start, $range_
         return $out;
     }
     if ($type === 'daily') {
-        $days = array_map('intval', (array)($event['recurrence_weekdays'] ?? array()));
+        $days = array_values(array_intersect(array_map('intval', (array)($event['recurrence_weekdays'] ?? array())), range(1, 7)));
         $cursor = $start;
         while ($cursor <= $until) {
             $days_since_start = (int) $start->diff($cursor)->days;
@@ -175,7 +175,7 @@ function surfside_tools_calendar_event_occurrences($event, $range_start, $range_
             $cursor = $cursor->modify('+1 day');
         }
     } elseif ($type === 'weekly') {
-        $days = array_map('intval', (array)($event['recurrence_weekdays'] ?? array()));
+        $days = array_values(array_intersect(array_map('intval', (array)($event['recurrence_weekdays'] ?? array())), range(1, 7)));
         if (!$days) { $days = array((int)$start->format('N')); }
         $cursor = $start;
         while ($cursor <= $until) {
@@ -305,7 +305,7 @@ function surfside_tools_calendar_get_past_events($limit = 8) {
 function surfside_tools_calendar_recurrence_label($event) {
     $type = $event['recurrence_type'] ?? 'none';
     if ($type === 'daily') {
-        $days = array_map('intval', (array)($event['recurrence_weekdays'] ?? array()));
+        $days = array_values(array_intersect(array_map('intval', (array)($event['recurrence_weekdays'] ?? array())), range(1, 7)));
         if ($days === array(1,2,3,4,5)) { return 'Repeats weekdays'; }
         return 'Repeats daily';
     }
