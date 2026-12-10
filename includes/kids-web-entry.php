@@ -256,7 +256,7 @@ function surfside_kids_web_entry_document() {
                         <h3 id="kids-account-title">Make next time even easier</h3>
                         <p>Create a free My Surfside account and link your existing family for faster check-in directly from the Surfside app.</p>
                         <a class="kids-account-action" href="<?php echo esc_url('surfsidefellowship://my-surfside',array('surfsidefellowship')); ?>">Get Started with My Surfside</a>
-                        <p class="kids-account-detail">Open the Surfside app and choose My Surfside &rarr; My Family. During testing, ask the Kids team for an invitation to link your existing family. No need to register again.</p>
+                        <p class="kids-account-detail">Open the Surfside app and choose My Surfside &rarr; My Family. Choose Link an existing family using the email you provided at registration. If you need help, ask the Kids team. No need to register again.</p>
                         <p class="kids-account-stores">Need the app? <a href="https://apps.apple.com/us/app/surfside-community-fellowship/id6821099177">App Store</a> &middot; <a href="https://play.google.com/store/apps/details?id=org.surfsidefellowship.app">Google Play</a></p>
                         <p><a href="<?php echo esc_url($reset_url); ?>">Maybe later</a></p>
                     </section>
