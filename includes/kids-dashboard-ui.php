@@ -66,6 +66,14 @@ function surfside_kids_dashboard_styles() {
     .surfside-kids-job-main strong{overflow-wrap:anywhere}
     .surfside-kids-job form{margin:8px 0 0}
     .surfside-kids-job-history>summary{padding:10px 0;font-weight:600}
+    .kids-roster-counts{padding:14px 0;border-bottom:1px solid #dce5ed}
+    .kids-roster-counts strong{font-size:1.45rem}
+    .kids-roster-class{margin-top:20px}
+    .kids-roster-class h3{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .kids-roster-child{padding:12px;border:1px solid #dce5ed;border-radius:9px;margin:8px 0;overflow-wrap:anywhere}
+    .kids-roster-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+    .kids-roster-allergy{color:#9a2525;white-space:pre-wrap}
+    .kids-roster-child p{white-space:pre-wrap}
     .surfside-kids-workspace [hidden]{display:none!important}
     @media(max-width:600px){.surfside-kids-test-form{align-items:stretch;flex-direction:column}.surfside-kids-test-form select{width:100%}.surfside-kids-test-form button{align-self:flex-start}.surfside-kids-nav a{padding:11px 15px}}
     </style>
