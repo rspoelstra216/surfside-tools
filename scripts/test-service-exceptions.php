@@ -45,6 +45,25 @@ function surfside_tools_get_announcements_data() { return array('items' => array
 function surfside_tools_get_message_data() { return array(); }
 function rest_ensure_response($v) { return $v; }
 function wp_kses_post($v) { return $v; }
+$GLOBALS['events'] = array(
+    11=>array('date'=>'2026-11-04','recurrence_type'=>'weekly','recurrence_weekdays'=>array(3),'start_time'=>'07:30','recurrence_exceptions'=>array('2026-12-23')),
+    12=>array('date'=>'2026-12-24','recurrence_type'=>'none'),
+    13=>array('date'=>'2026-11-01','recurrence_type'=>'monthly_weekday','recurrence_week_of_month'=>1,'recurrence_weekday'=>7),
+    14=>array('date'=>'2026-11-01','recurrence_type'=>'daily','recurrence_end_date'=>'2026-11-02'),
+    15=>array('date'=>'2026-11-01','recurrence_type'=>'daily','recurrence_interval'=>2),
+    16=>array('date'=>'2026-11-10','recurrence_type'=>'monthly_date','recurrence_day_of_month'=>10),
+);
+class WP_Query {
+    public $posts;
+    function __construct($args) { $this->posts = array_map(function($id){return get_post($id);}, array_keys($GLOBALS['events'])); }
+}
+function get_post($id) { return isset($GLOBALS['events'][$id]) ? (object)array('ID'=>$id,'post_type'=>'surfside_event','post_status'=>'publish','post_content'=>'') : null; }
+function get_post_status($id) { return get_post($id)->post_status ?? false; }
+function get_the_title($id) { return array(11=>'Prayer Breakfast',12=>'Special Event',13=>'Monthly Meeting',14=>'Ended Series',15=>'Daily Event',16=>'Monthly Date')[$id] ?? ''; }
+function get_post_meta($id,$key,$single) { return $GLOBALS['events'][$id][str_replace('_surfside_event_','',$key)] ?? ''; }
+function update_post_meta($id,$key,$value) { $GLOBALS['events'][$id][str_replace('_surfside_event_','',$key)]=$value; return true; }
+function wp_reset_postdata() {}
+
 
 require dirname(__DIR__) . '/includes/site-information.php';
 require dirname(__DIR__) . '/includes/site-information-manager.php';
@@ -89,7 +108,39 @@ check(surfside_tools_calendar_render_service_exceptions() === '', 'Controls hidd
 $GLOBALS['calendar_permission']=true;
 check(str_contains(surfside_tools_calendar_handle_submission(), 'Service skipped'), 'Calendar staff can skip a service');
 $panel = surfside_tools_calendar_render_service_exceptions();
-check(str_contains($panel, 'Service Exceptions') && str_contains($panel, 'December 26, 2026') && str_contains($panel, 'January 2, 2027'), 'Calendar panel displays saved exceptions');
+check(str_contains($panel, 'Schedule Exceptions') && str_contains($panel, 'December 26, 2026') && str_contains($panel, 'January 2, 2027'), 'Calendar panel displays saved exceptions');
+check(str_contains($panel, 'event:11') && str_contains($panel, 'Prayer Breakfast') && str_contains($panel, 'December 23, 2026'), 'Existing recurring exceptions visible');
+check(!str_contains($panel, 'event:12') && !str_contains($panel, 'event:14'), 'One-time and ended series not offered');
+$_POST = array('surfside_calendar_action'=>'skip_schedule','surfside_calendar_nonce'=>'good','exception_target'=>'event:11','exception_date'=>'2026-12-30');
+$GLOBALS['calendar_permission']=false;
+check(str_contains(surfside_tools_calendar_handle_submission(), 'do not have permission'), 'Recurring exception needs calendar permission');
+$GLOBALS['calendar_permission']=true;
+$_POST['surfside_calendar_nonce']='bad';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Security check failed'), 'Recurring exception needs valid nonce');
+$_POST['surfside_calendar_nonce']='good';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Only the selected occurrence'), 'Recurring event skipped');
+check($GLOBALS['events'][11]['recurrence_exceptions']===array('2026-12-23','2026-12-30'), 'Existing skip preserved in canonical metadata');
+$remaining=surfside_tools_calendar_event_occurrences(surfside_tools_calendar_get_event(11),'2026-12-16','2027-01-06');
+check(array_column($remaining,'date')===array('2026-12-16','2027-01-06'), 'Only skipped occurrences removed');
+$_POST['exception_date']='2026-12-31';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'not an active occurrence'), 'Wrong weekday rejected');
+$_POST['exception_date']='2026-02-30';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'valid date'), 'Impossible date rejected');
+$_POST['exception_target']='event:12'; $_POST['exception_date']='2026-12-24';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Only recurring events'), 'One-time event rejected');
+$_POST['exception_target']='event:13'; $_POST['exception_date']='2026-12-06';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Only the selected occurrence'), 'Monthly weekday event skipped');
+$_POST['exception_target']='event:15'; $_POST['exception_date']='2026-11-03';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Only the selected occurrence'), 'Daily interval event skipped');
+$_POST['exception_target']='event:16'; $_POST['exception_date']='2026-12-10';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Only the selected occurrence'), 'Monthly date event skipped');
+$_POST['surfside_calendar_action']='restore_schedule'; $_POST['exception_target']='event:11'; $_POST['exception_date']='2026-12-30';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Occurrence restored'), 'Recurring occurrence restored');
+check($GLOBALS['events'][11]['recurrence_exceptions']===array('2026-12-23'), 'Other skip still stored');
+$_POST['exception_target']='service:saturday'; $_POST['exception_date']='2026-12-26';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Service restored'), 'Unified dropdown restores service');
+$_POST['surfside_calendar_action']='skip_schedule';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Service skipped'), 'Unified dropdown skips service');
 $informationSource = file_get_contents(dirname(__DIR__) . '/includes/site-information-manager.php');
 check(str_contains($informationSource, "surfside_tools_calendar_workspace_url('services')") && !str_contains($informationSource, 'name="add_service_exception"'), 'Information links directly to the Service Exceptions tab');
 $calendarSource = file_get_contents(dirname(__DIR__) . '/includes/calendar-manager.php');

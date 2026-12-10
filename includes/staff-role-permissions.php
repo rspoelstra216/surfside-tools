@@ -16,7 +16,7 @@ function surfside_tools_staff_permission_definitions() {
         'message_archive'    => array('label'=>'Message Archive & Sermon Series', 'group'=>'Messages & Media', 'legacy'=>'messages', 'description'=>'Manage messages and sermon series.'),
         'weekly_media'       => array('label'=>'Weekly Media', 'group'=>'Messages & Media', 'legacy'=>'messages', 'description'=>'Manage weekly sermon and podcast media.'),
         'live_slides'        => array('label'=>'Live Slides', 'group'=>'Messages & Media', 'legacy'=>'messages', 'description'=>'Configure the mobile live-slide viewer.'),
-        'calendar'           => array('label'=>'Calendar Manager', 'group'=>'Events & Serving', 'legacy'=>'calendar', 'description'=>'Manage church events, event details and individual service exceptions.'),
+        'calendar'           => array('label'=>'Calendar Manager', 'group'=>'Events & Serving', 'legacy'=>'calendar', 'description'=>'Manage church events, event details and individual schedule exceptions.'),
         'volunteers'         => array('label'=>'Volunteer Needs', 'group'=>'Events & Serving', 'legacy'=>'calendar', 'description'=>'Maintain volunteer opportunities.'),
         'ministries'         => array('label'=>'Ministries', 'group'=>'Events & Serving', 'legacy'=>'ministries', 'description'=>'Edit and publish ministries.'),
         'prayers'            => array('label'=>'Prayer Requests', 'group'=>'Community & Communications', 'legacy'=>'community', 'description'=>'Review prayer requests and praises.'),

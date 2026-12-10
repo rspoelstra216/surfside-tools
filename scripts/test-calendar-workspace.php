@@ -77,14 +77,14 @@ check(surfside_tools_calendar_workspace_view()==='events', 'Unknown view cannot 
 unset($_GET['view']);
 
 $tabs=surfside_tools_calendar_workspace_tabs();
-check(str_contains($tabs,'Service Exceptions') && str_contains($tabs,'Calendar Defaults') && str_contains($tabs,'Saved Places'),
+check(str_contains($tabs,'Schedule Exceptions') && str_contains($tabs,'Calendar Defaults') && str_contains($tabs,'Saved Places'),
     'Admin can open every Calendar tab');
 $GLOBALS['admin']=false;
 $GLOBALS['calendar_permission']=true;
 $staff=surfside_tools_calendar_workspace_tabs();
-check(str_contains($staff,'Service Exceptions'), 'Calendar staff see the service exceptions tab');
+check(str_contains($staff,'Schedule Exceptions'), 'Calendar staff see the service exceptions tab');
 $GLOBALS['calendar_permission']=false;
-check(!str_contains(surfside_tools_calendar_workspace_tabs(),'Service Exceptions'), 'Service exception tab hidden without calendar access');
+check(!str_contains(surfside_tools_calendar_workspace_tabs(),'Schedule Exceptions'), 'Service exception tab hidden without calendar access');
 check(!str_contains($staff,'Calendar Defaults') && !str_contains($staff,'Saved Places'),
     'Ordinary staff see events, not privileged preferences or location tools');
 check(str_contains(surfside_tools_calendar_defaults_panel(),'permission') &&
