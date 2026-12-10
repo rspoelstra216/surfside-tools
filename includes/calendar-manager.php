@@ -428,7 +428,7 @@ function surfside_tools_calendar_change_event_exception($event_id, $occurrence_d
         $exceptions = array_values(array_diff($exceptions, array($occurrence_date)));
         sort($exceptions);
         update_post_meta($event_id, '_surfside_event_recurrence_exceptions', $exceptions);
-    if (function_exists('surfside_tools_purge_cache')) surfside_tools_purge_cache();
+        if (function_exists('surfside_tools_purge_cache')) surfside_tools_purge_cache();
         return '<div class="surfside-calendar-notice surfside-calendar-success">Occurrence restored.</div>';
     }
 
@@ -441,9 +441,8 @@ function surfside_tools_calendar_change_event_exception($event_id, $occurrence_d
     $exceptions = array_values(array_unique($exceptions));
     sort($exceptions);
     update_post_meta($event_id, '_surfside_event_recurrence_exceptions', $exceptions);
-        if (function_exists('surfside_tools_purge_cache')) surfside_tools_purge_cache();
+    if (function_exists('surfside_tools_purge_cache')) surfside_tools_purge_cache();
     return '<div class="surfside-calendar-notice surfside-calendar-success">Only the selected occurrence was removed. The recurring series is unchanged.</div>';
-
 }
 
 /** New tab actions use typed identifiers so event IDs cannot collide with service keys. */
