@@ -5,6 +5,7 @@ define('ABSPATH', __DIR__ . '/');
 $options = array();
 $role = 'disabled';
 $logged_in = true;
+$ssl = true;
 function wp_json_encode($data,$flags=0) { return json_encode($data,$flags); }
 function get_option($key, $default = false) {
     return $GLOBALS['options'][$key] ?? $default;
@@ -98,12 +99,12 @@ expect(surfside_tools_staff_has_permission('kids_landing'), true, 'volunteer ena
 expect(surfside_kids_can_operate(), true, 'volunteer operations');
 expect(surfside_kids_can_manage(), false, 'volunteer no management');
 expect(surfside_kids_can_configure_module(), false, 'volunteer cannot toggle');
-expect(surfside_kids_dashboard_view('settings'),'printing','volunteer cannot select settings view');
-expect(surfside_kids_dashboard_view('anything'),'printing','unknown view falls back safely');
+expect(surfside_kids_dashboard_view('settings'),'attendance','volunteer cannot select settings view');
+expect(surfside_kids_dashboard_view('anything'),'attendance','unknown view falls back safely');
 $role = 'kids-manager';
 expect(surfside_kids_can_manage(), true, 'manager enabled');
 expect(surfside_kids_dashboard_view('settings'),'settings','manager can select settings');
-expect(surfside_kids_dashboard_view(''),'printing','enabled workspace defaults to printing');
+expect(surfside_kids_dashboard_view(''),'attendance','enabled workspace defaults to attendance');
 expect(surfside_kids_can_operate(), true, 'manager inherits operations');
 expect(surfside_kids_can_configure_module(), false, 'manager cannot toggle');
 $options[SURFSIDE_KIDS_ENABLED_OPTION] = '0';
@@ -1216,7 +1217,7 @@ class KidsFamilyRegistrationFixture {
 $wpdb=new KidsFamilyRegistrationFixture();
 $req_id=str_repeat('1',32);
 $role='kids-volunteer';
-expect(surfside_kids_dashboard_view('families'),'printing','volunteer cannot select families');
+expect(surfside_kids_dashboard_view('families'),'attendance','volunteer cannot select families');
 expect(surfside_kids_create_test_family($req_id,$raw_family),'family_denied','volunteer registration denied');
 expect(surfside_kids_test_family_list(),null,'volunteer family list denied');
 expect(surfside_kids_test_family_profile($req_id),null,'volunteer profile denied');
@@ -3380,3 +3381,67 @@ expect(surfside_kids_validate_health_report($health_report,array($health_printer
 $health_report['printers'][0]['profile']='ql1110-dk1247';
 expect(surfside_kids_validate_health_report($health_report,$health_printers),null,'profile mismatch denied');
 echo "Two-model health checks passed.\n";
+
+
+// Operational roster is separate from family management and release authority.
+class KidsRosterFixture {
+    public $prefix='fixture_';
+    public $last_error='';
+    public $sessions=array();
+    public $rows=array();
+    public $calls=0;
+    public function prepare($query,...$args) { return array($query,$args); }
+    public function get_results($query,$mode) {
+        $this->calls++;
+        if (is_array($query) && str_starts_with($query[0],'SELECT id,name,starts_at,opens_at,closes_at,state,group_ids'))
+            return $this->sessions;
+        if (is_string($query) && str_starts_with($query,'SELECT id,name FROM fixture_surfside_kids_groups'))
+            return array(array('id'=>1,'name'=>'Nursery'),array('id'=>3,'name'=>'Youth'));
+        if (is_array($query) && str_starts_with($query[0],'SELECT a.group_id,a.checked_in_at')) {
+            expect(str_contains($query[0],"a.is_test=1 AND a.state='checked_in'"),true,'roster limits to outstanding test attendance');
+            expect(str_contains($query[0],'f.is_test=1'),true,'roster excludes real households');
+            expect(str_contains($query[0],"e.state IN ('active','removal_requested')"),true,'pending restriction removal remains an alert');
+            expect(str_contains($query[0],'n.revision>e.revision'),true,'roster uses current restriction');
+            expect(str_contains($query[0],'other.family_id<>a.family_id'),true,'exclusive membership before showing care');
+            expect(str_contains($query[0],'security_code'),false,'no pickup secrets selected');
+            return $this->rows;
+        }
+        return null;
+    }
+}
+$wpdb=new KidsRosterFixture();
+$role='kids-volunteer'; $logged_in=true; $ssl=true;
+$options[SURFSIDE_KIDS_ENABLED_OPTION]='1';
+$options[SURFSIDE_KIDS_SCHEMA_OPTION]=SURFSIDE_KIDS_SCHEMA_VERSION;
+$now=time(); $sid=str_repeat('a',32); $other_session=str_repeat('b',32);
+$window=array('name'=>'Test service','starts_at'=>gmdate('Y-m-d H:i:s',$now-3600),'opens_at'=>gmdate('Y-m-d H:i:s',$now-7200),'closes_at'=>gmdate('Y-m-d H:i:s',$now+3600),'state'=>'open','group_ids'=>'[1,3]');
+$wpdb->sessions=array(array('id'=>$sid)+$window,array('id'=>$other_session)+array_replace($window,array('state'=>'closed')));
+expect(surfside_kids_roster_default_session($wpdb->sessions,gmdate('Y-m-d H:i:s',$now)),$sid,'open session preferred');
+expect(surfside_kids_roster_access(),true,'volunteer roster access');
+expect(surfside_kids_can_manage(),false,'roster grants no admin permission');
+$row=array('group_id'=>1,'checked_in_at'=>gmdate('Y-m-d H:i:s',$now-600),'requires_guardian_pickup'=>1,
+    'verified_child'=>str_repeat('c',32),'first_name'=>'Example','preferred_name'=>'Sam','last_name'=>'Child',
+    'allergy_status'=>'reported','allergies'=>'Peanuts','medical_notes'=>'Care note','care_instructions'=>'Instruction','pickup_alert'=>1);
+$wpdb->rows=array($row,array_replace($row,array('group_id'=>3,'verified_child'=>str_repeat('d',32),'first_name'=>'Other','preferred_name'=>'','allergy_status'=>null,'allergies'=>null,'medical_notes'=>'','care_instructions'=>'','pickup_alert'=>0,'requires_guardian_pickup'=>0)),
+    array_replace($row,array('verified_child'=>null,'first_name'=>'Private','preferred_name'=>'','allergies'=>'Private','medical_notes'=>'Private')));
+$roster=surfside_kids_roster_read($sid,$now);
+expect($roster['total'],3,'counts each outstanding attendance row');
+expect(count($roster['classes'][1]['children']),2,'class-specific count');
+expect($roster['classes'][1]['children'][0]['name'],'Sam Child','preferred name used');
+expect($roster['classes'][1]['children'][0]['allergy']['text'],'Peanuts','full allergy text');
+expect($roster['classes'][1]['children'][0]['pickup_alert'],true,'active restriction flag');
+expect($roster['classes'][3]['children'][0]['allergy']['status'],'unknown','missing allergy not none');
+expect($roster['classes'][1]['children'][1]['name'],'Child record unavailable','invalid membership anonymous');
+expect($roster['classes'][1]['children'][1]['medical_notes'],'','invalid membership care hidden');
+expect(is_array(surfside_kids_roster_read($other_session,$now)),true,'closed checkin service remains visible');
+expect(surfside_kids_roster_read(str_repeat('f',32),$now),null,'arbitrary session denied');
+$role='staff'; $before=$wpdb->calls;
+expect(surfside_kids_roster_read($sid,$now),null,'unassigned staff denied before DB read');
+expect($wpdb->calls,$before,'unauthorized read never queried');
+$role='kids-volunteer'; $ssl=false;
+expect(surfside_kids_roster_read($sid,$now),null,'insecure roster denied');
+$ssl=true; $logged_in=false;
+expect(surfside_kids_roster_read($sid,$now),null,'logged-out roster denied');
+$logged_in=true; $options[SURFSIDE_KIDS_ENABLED_OPTION]='0';
+expect(surfside_kids_roster_read($sid,$now),null,'disabled roster denied');
+echo "Volunteer attendance roster checks passed.\n";
