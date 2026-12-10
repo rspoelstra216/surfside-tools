@@ -39,6 +39,7 @@ function surfside_tools_staff_advanced_permission_definitions() {
         'streaming' => array('label'=>'Streaming Configuration', 'group'=>'Messages & Media', 'description'=>'Cloudflare recording, Watch Live and Twitch settings.', 'default'=>false),
         'calendar_defaults' => array('label'=>'Calendar Defaults', 'group'=>'Events & Serving', 'description'=>'Calendar-wide behavior and suggested duration.', 'default'=>false),
         'saved_places' => array('label'=>'Saved Places Administration', 'group'=>'Events & Serving', 'description'=>'Add, hide, remove and restore saved locations.', 'default'=>false),
+        'website_popups' => array('label'=>'Website Popups', 'group'=>'Community & Communications', 'description'=>'Create and publish scheduled public website announcements.', 'default'=>false),
         'contact_routing' => array('label'=>'Contact Routing', 'group'=>'Community & Communications', 'description'=>'Manage contact and confidential pastoral recipient addresses.', 'default'=>false),
         'design_settings' => array('label'=>'Reveal & Countdown Styling', 'group'=>'Appearance', 'description'=>'Edit global custom CSS overrides.', 'default'=>false),
         'integrations' => array('label'=>'All Integrations', 'group'=>'Administration & Integrations', 'description'=>'Manage every integration below, including credentials (but not role management).', 'default'=>false),
@@ -184,6 +185,7 @@ function surfside_tools_staff_permission_for_route($path) {
         'dashboard/settings'=>'integrations_page',
         'dashboard/access'=>'staff_access',
         'dashboard/contact-routing'=>'contact_routing',
+        'dashboard/website-popups'=>'website_popups',
     );
     if (isset($paths[$path])) return $paths[$path];
     $view = isset($_GET['view']) && is_string($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : '';
@@ -222,6 +224,7 @@ add_filter('pre_do_shortcode_tag', function ($result, $tag, $attr = array()) {
         'surfside_staff_live_slides'=>'live_slides',
         'surfside_staff_calendar'=>'calendar_landing',
         'surfside_staff_push_notifications'=>'push',
+        'surfside_staff_website_popups'=>'website_popups',
         'surfside_staff_homepage'=>'homepage',
         'surfside_staff_mobile_app_home'=>'app_home',
         'surfside_staff_ministries_manager'=>'ministries',

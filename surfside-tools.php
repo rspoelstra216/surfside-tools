@@ -25,6 +25,7 @@ require_once SURFSIDE_TOOLS_PATH . 'includes/ministries-model.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/app-management.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/live-slides-settings.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/featured-home-announcement.php';
+require_once SURFSIDE_TOOLS_PATH . 'includes/website-popups.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/youversion.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/youversion-settings.php';
 require_once SURFSIDE_TOOLS_PATH . 'includes/public-api-protection.php';
