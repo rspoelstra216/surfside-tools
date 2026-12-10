@@ -2059,6 +2059,105 @@ expect(is_wp_error(surfside_kids_parent_profile($hash_b)),true,'revoked account 
 expect(surfside_kids_invite_staff('issue',$family,$guardian,true),null,'revoked account cannot silently relink');
 echo "Parent invitation and account revocation fixture checks passed.\n";
 
+// Email linking uses the existing invitation transaction and never grants permissions.
+class KidsEmailInviteFixture extends KidsParentFixture {
+    public function get_results($query,$mode) {
+        if (is_array($query) && str_starts_with($query[0],'SELECT g.id AS guardian_id,fg.family_id,f.is_test')) {
+            $out=array();
+            foreach ($this->rows['fixture_surfside_kids_guardians'] ?? array() as $g) {
+                if (strtolower(trim($g['email']))!==$query[1][0]) continue;
+                $members=array_values(array_filter($this->rows['fixture_surfside_kids_family_guardians'] ?? array(),static function($m)use($g){return $m['guardian_id']===$g['id'];}));
+                if (!$members) $out[]=array('guardian_id'=>$g['id'],'family_id'=>null,'is_test'=>null);
+                foreach ($members as $m) {
+                    $test=null;
+                    foreach ($this->rows['fixture_surfside_kids_families'] ?? array() as $family) if ($family['id']===$m['family_id']) $test=$family['is_test'];
+                    $out[]=array('guardian_id'=>$g['id'],'family_id'=>$m['family_id'],'is_test'=>$test);
+                }
+            }
+            return array_slice($out,0,2);
+        }
+        return parent::get_results($query,$mode);
+    }
+    public function get_var($query) {
+        if (is_array($query) && str_starts_with($query[0],'SELECT m.child_id FROM fixture_surfside_kids_family_children m')) {
+            list($guardian,$family)=$query[1];
+            $latest=array();
+            foreach ($this->rows['fixture_surfside_kids_safety_events'] ?? array() as $e) {
+                if ($e['family_id']!==$family || $e['subject_id']!==$guardian) continue;
+                $key=$e['kind'].'|'.$e['child_id'];
+                if (!isset($latest[$key]) || $e['revision']>$latest[$key]['revision']) $latest[$key]=$e;
+            }
+            foreach ($latest as $e) if ($e['kind']==='restriction' && in_array($e['state'],array('active','removal_requested'),true)) return null;
+            foreach ($this->rows['fixture_surfside_kids_family_children'] ?? array() as $m) {
+                if ($m['family_id']!==$family || ($latest['guardian_checkin|'.$m['child_id']]['state'] ?? '')!=='granted') continue;
+                $exclusive=true;
+                foreach ($this->rows['fixture_surfside_kids_family_children'] as $other) if ($other['child_id']===$m['child_id'] && $other['family_id']!==$family) $exclusive=false;
+                if ($exclusive) return $m['child_id'];
+            }
+            return null;
+        }
+        return parent::get_var($query);
+    }
+}
+function wp_mail($to,$subject,$body) {
+    $GLOBALS['kids_email_fixture_mail'][]=array('to'=>$to,'subject'=>$subject,'body'=>$body);
+    return true;
+}
+$wpdb=new KidsEmailInviteFixture();
+$a=surfside_kids_parent_register($hash_a,$parent_raw);
+$account=surfside_kids_parent_account($hash_a);$family=$account['family_id'];$cid=$a['children'][0]['id'];
+$guardian=str_repeat('9',32);
+$wpdb->rows['fixture_surfside_kids_guardians'][]=array('id'=>$guardian,'first_name'=>'Invited','last_name'=>'Guardian','phone'=>'555-0124','email'=>'invite@example.invalid');
+$wpdb->rows['fixture_surfside_kids_family_guardians'][]=array('family_id'=>$family,'guardian_id'=>$guardian);
+$claims=array('sub'=>'parent-b','email_verified'=>true,'email'=>'invite@example.invalid');
+expect(surfside_kids_email_link_issue($claims),null,'guardian without check-in permission cannot self-link');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$cid,'subject_id'=>$guardian,
+    'kind'=>'guardian_checkin','revision'=>1,'state'=>'granted','details'=>'[]');
+$wrong=$claims;$wrong['email_verified']=false;
+expect(surfside_kids_email_link_issue($wrong),null,'unverified identity cannot request code');
+$wrong=$claims;$wrong['email']='missing@example.invalid';
+expect(surfside_kids_email_link_issue($wrong),null,'unmatched verified email cannot issue code');
+$wpdb->rows['fixture_surfside_kids_guardians'][]=array('id'=>str_repeat('8',32),'email'=>'INVITE@example.invalid');
+expect(surfside_kids_email_link_issue($claims),null,'ambiguous email including unassigned guardian denied');
+array_pop($wpdb->rows['fixture_surfside_kids_guardians']);
+$issued=surfside_kids_invite_staff('issue',$family,$guardian,true);
+expect(surfside_kids_email_link_issue($claims),null,'active staff invite preserved');
+$wpdb->rows['fixture_surfside_kids_parent_invites'][0]['expires_at']='2000-01-01 00:00:00';
+$before=$wpdb->rows;
+$wpdb->fail_table='fixture_surfside_kids_family_audit';
+expect(surfside_kids_email_link_issue($claims),null,'audit failure prevents email issuance');
+expect($wpdb->rows,$before,'failed issue rolls back');
+$wpdb->fail_table='';
+$GLOBALS['kids_email_fixture_mail']=array();
+unset($GLOBALS['preview_transients']['surfside_kids_email_link_'.$hash_b]);
+expect(surfside_kids_email_link_request($claims),array('status'=>'requested'),'generic request receipt');
+expect(count($GLOBALS['kids_email_fixture_mail']),1,'one code emailed');
+$mail=$GLOBALS['kids_email_fixture_mail'][0];
+expect($mail['to'],'invite@example.invalid','send only to stored guardian email');
+preg_match('/[0-9a-f]{64}/',$mail['body'],$code_match);
+$code=$code_match[0];
+expect(str_contains(json_encode($wpdb->rows),$code),false,'raw secret never stored');
+expect($wpdb->rows['fixture_surfside_kids_parent_invites'][0]['state'],'email_pending','email issuance state');
+expect(surfside_kids_email_link_request($claims),array('status'=>'requested'),'repeat response remains generic');
+expect(count($GLOBALS['kids_email_fixture_mail']),1,'repeat request does not send another email');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$cid,'subject_id'=>$guardian,
+    'kind'=>'restriction','revision'=>1,'state'=>'active','details'=>'[]');
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$code))),true,'restriction added after email blocks redemption');
+array_pop($wpdb->rows['fixture_surfside_kids_safety_events']);
+$wpdb->rows['fixture_surfside_kids_guardians'][]=array('id'=>str_repeat('8',32),'email'=>'invite@example.invalid');
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$code))),true,'new email ambiguity blocks redemption');
+array_pop($wpdb->rows['fixture_surfside_kids_guardians']);
+$before_grants=$wpdb->rows['fixture_surfside_kids_safety_events'];
+$linked=surfside_kids_invite_redeem($claims,array('code'=>$code));
+expect($linked['family']['id'],$family,'email link uses existing family');
+expect($linked['children'],array(),'no implied management access');
+expect($wpdb->rows['fixture_surfside_kids_safety_events'],$before_grants,'existing grants preserved unchanged');
+expect(count($wpdb->rows['fixture_surfside_kids_families']),1,'no duplicate family created');
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$code))),true,'email code single use');
+expect(surfside_kids_email_link_issue($claims),null,'already linked account cannot get new code');
+echo "Self-service email family-linking fixture checks passed.\n";
+
+
 
 // Additional family members: full household scope, explicit attestations, no implicit guardian grants.
 $wpdb=new KidsParentFixture();
