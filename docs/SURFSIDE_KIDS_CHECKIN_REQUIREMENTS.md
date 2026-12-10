@@ -170,12 +170,15 @@ Integrate with the existing Surfside calendar for regular service sessions and s
 | Live rosters and operational safety information | Yes | Yes, within authorized operational scope |
 | Check-in/out, assist registration and reprint labels | Yes | Yes |
 | Contact parents and reconcile service attendance | Yes | Yes |
-| Manage existing family records | Yes | No, except explicitly permitted registration assistance |
+| Manage existing family records, guardian permissions, account links and family deletion | Yes | No, except explicitly permitted registration assistance |
 | Approve restriction removal | Yes | No |
 | Configure groups, sessions, stations and printers | Yes | No |
-| Historical reporting and audit logs | Yes | No |
+| Historical reporting, exports and audit logs | Yes | No |
+| Development data cleanup and launch reset | Explicitly authorized administrators only | No |
 
 Staff website provides management and operational interfaces. App provides mobile-friendly rosters, claim scanning, check-out, parent contact and other appropriate role-based functionality. Prefer minimum necessary access to children's records; use group/session scoping where practical without adding more roles.
+
+Provide a dedicated Families management area accessible from the Kids staff dashboard for administrators. Consolidate existing family search, profile and contact edits, child/guardian membership and care management, child-specific permissions and restrictions, invitation issuance/cancellation and account linking/revocation/recovery. Add explicit deletion and duplicate-resolution workflows. Administrators need comprehensive corrective controls, including fixing mistaken account associations after identity review; ordinary volunteers must not receive these privileges. Preserve the distinction between linking an account and granting check-in, management or pickup permissions. Require appropriate confirmation and audit records for sensitive changes; never bypass current pickup restrictions or treat administrative closure as verified release. Reuse existing staff authorization and database services rather than create a separate management system.
 
 Personal and church-owned device use can be supported subject to access policy. Avoid persistent sensitive data on personal devices; revoke access promptly when credentials/roles change. Final device policy and group-level access defaults need confirmation before rollout.
 
@@ -203,6 +206,14 @@ Twilio is the preferred provider, not yet an activated service. Confirm current 
 - Set retention and deletion procedures for family profiles, health information, restrictions, attendance, audit logs, print jobs and backups. No specific retention durations have been approved. Ensure deletion does not silently remove active safety restrictions or required records.
 - Restrict API access, protect data in transit and at rest, keep credentials out of source control, and avoid collecting unnecessary information. Review privacy disclosures and applicable child-data obligations before launch.
 
+### Dedicated reporting milestone
+
+Reporting is a separate planned administrator-facing feature, not merely the live volunteer roster. Determine the actual reports, layout, filters, aggregation rules, export formats and access boundaries when this milestone begins. Potential scope includes attendance history by service/event, class and date range; unique children versus visits; trends; family participation; check-in/out and reconciliation; and operational exceptions. Exclude development records from production reports and minimize sensitive child information in exports. These examples are candidates, not a commitment to a specific report suite. No report implementation is authorized by this roadmap update.
+
+### Pre-launch development database cleanup
+
+Add a final, explicitly approved cleanup task before importing real KidCheck profiles or opening production registration. Remove all development/test families and test service/event occurrences, including their exclusively owned child/guardian records, care and permissions, test-only account bindings/invitations, attendance, security claims, audit records and print jobs/intents as appropriate. Inventory dependent records and identify development sessions explicitly: do not assume every existing session is disposable merely because its name resembles a test. Preview affected records/counts, take an appropriate backup, pause test check-ins and printing, reconcile outstanding print/attendance operations, and require explicit administrator confirmation before executing. Preserve shared or production data, ministry/class configuration, legitimate future calendar occurrences, station/printer settings and credentials, and unrelated My Surfside/Firebase accounts and content. Coordinate cleanup of development-only transient/session state and print-worker records where necessary without deleting active claims or jobs. Validate referential integrity, zero remaining test families/occurrences and no outstanding development attendance or queued jobs; regenerate legitimate service occurrences if needed. Define exact eligibility and deletion mechanics in the cleanup implementation PR; do not run a blanket table truncate or automatic cleanup. This task must occur after development acceptance tests and before real-data onboarding. If further testing occurs afterward, repeat the approved cleanup for the newly created test data only.
+
 ## 13. Proposed development roadmap
 
 Phases are dependency-oriented, not necessarily one PR each. Validate requirements and inspect current repository interfaces before opening implementation PRs. Existing KidCheck remains operational until acceptance.
@@ -211,7 +222,7 @@ Phases are dependency-oriented, not necessarily one PR each. Validate requiremen
 |---|---|
 | 1. Printing proof of concept | One Brother and Mac service demonstrate reliable network printing, correct label formatting and failure handling |
 | 2. Tools foundation | Self-contained module, schema/migrations, server-side permissions, protected API contracts, tests |
-| 3. Family management | Self-registration, secure invitations/linkage, child profiles, guardian data, administrative family deletion |
+| 3. Family management | Self-registration, secure invitations/linkage, child profiles, guardian data; comprehensive administrator family management, account recovery/linking and safe deletion |
 | 4. Safety | Child-specific authorization/restrictions, administrator approval, warning logic, audit trail |
 | 5. Groups and sessions | Manual assignment, calendar integration, group policies and session lifecycle |
 | 6. Web check-in and labels | Visitor/returning-family flows, claim codes, label templates and queue integration |
@@ -219,8 +230,10 @@ Phases are dependency-oriented, not necessarily one PR each. Validate requiremen
 | 8. QR station experience | Rotating tokens, station routing, kiosk fallback and printer health |
 | 9. Volunteer operations | Arrival/attendance, pickup verification, Youth self-service, reconciliation |
 | 10. Notifications | Push, Twilio verification and SMS, fallback/escalation, spending controls |
-| 11. Migration | Validated KidCheck profile import and safe ownership linkage |
-| 12. Pilot and rollout | Parallel trial, volunteer training, outage drills, production acceptance and KidCheck retirement |
+| 11. Reporting and administration | Dedicated reporting milestone (scope to be designed at that point); complete administrator family management and operational corrections |
+| 12. Development data cleanup | Final approved removal of test families, test service/event occurrences and dependent development records before real-data onboarding |
+| 13. Migration | Validated KidCheck profile import and safe ownership linkage |
+| 14. Pilot and rollout | Parallel trial, volunteer training, outage drills, production acceptance and KidCheck retirement |
 
 **Dependency clarification:** design phone verification early and deliver the minimum working verification capability before releasing account-free flows in phase 6. Phase 10 completes general notifications/SMS functionality. Printing proof of concept may be developed independently of Tools but must use only test data. No code or repository changes are authorized by this document alone.
 
@@ -341,3 +354,8 @@ Parent-facing station welcome screen: keep scan instructions immediately above t
 ### Optional My Surfside invitation after check-in
 
 Offer an optional Get Started with My Surfside action only on successful personal-phone browser check-in, after the receipt and label instructions. The shared kiosk retains Done and its automatic reset, with no account offer. The link opens the existing app My Surfside route without transferring a station credential, phone, family ID or account-linking secret; include store links and manual navigation instructions. During the test preview, existing staff-verified invitations remain the only supported way to link an already registered family. Do not register the family again. Self-service linking is a separate pending milestone: require proof independent of phone/surname lookup (a one-time secret delivered to an already recorded guardian email and a matching verified Firebase identity, or a reviewed recovery route), exclusive guardian/family membership, no conflicting or revoked binding, current grants and restrictions, expiration, throttling, atomic redemption and no new management or pickup grants. Never expose children's information or issue a persistent account binding from a station credential alone. Keep the preview allowlist until rollout. Verify the offer on successful personal-phone check-in only, dismissal, app launch/store fallback, and unchanged kiosk reset. No new email delivery, link issuance, schema or grant changes in this PR.
+
+
+### Roadmap refinement — December 10, 2026
+
+Retain the current parent check-in and volunteer/checkout development sequence. Reporting is a distinct future milestone with its precise design deferred. The administrator dashboard must provide comprehensive family-management controls, including account linkage/recovery and safe deletion, while volunteer access remains operational and scoped. Complete the development-data cleanup as a launch gate before real-family onboarding; preserve reusable configuration and unrelated app data. This update records requirements only and does not implement or execute deletion, migration, reporting or account changes.
