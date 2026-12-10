@@ -9,6 +9,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/** Format a single, compact public notice using church-local calendar dates. */
+function surfside_tools_weekend_service_exception_notice($service, $today = null) {
+    $today = $today ?? current_datetime()->format('Y-m-d');
+    $dates = surfside_tools_service_upcoming_cancellations($service, $today);
+    if (!$dates) {
+        return '';
+    }
+
+    $year_ahead = (new DateTimeImmutable($today))->modify('+1 year')->format('Y-m-d');
+    $labels = array_map(static function ($date) use ($year_ahead) {
+        return (new DateTimeImmutable($date))->format($date >= $year_ahead ? 'F j, Y' : 'F j');
+    }, $dates);
+
+    $last = array_pop($labels);
+    $list = !$labels ? $last : implode(', ', $labels) . (count($labels) > 1 ? ', or ' : ' or ') . $last;
+    return 'No service ' . $list;
+}
+
 /**
  * Render the centralized weekly service schedule for the homepage.
  *
@@ -18,7 +36,7 @@ if (!defined('ABSPATH')) {
 function surfside_tools_weekend_services_shortcode($attributes = array()) {
     $attributes = shortcode_atts(
         array(
-            'title' => 'Join Us This Weekend',
+            'title' => 'Join Us for Worship',
             'intro' => 'Come as you are and worship with us.',
         ),
         $attributes,
@@ -52,11 +70,12 @@ function surfside_tools_weekend_services_shortcode($attributes = array()) {
                 <article class="surfside-weekend__service">
                     <p class="surfside-weekend__day"><?php echo esc_html($service['day'] ?? ''); ?></p>
                     <p class="surfside-weekend__time"><?php echo esc_html($service['time'] ?? ''); ?></p>
-                    <?php foreach (surfside_tools_service_upcoming_cancellations($service) as $date) : ?>
-                        <p class="surfside-weekend__detail"><strong>No service <?php echo esc_html(date('F j, Y', strtotime($date . ' 12:00:00'))); ?></strong></p>
-                    <?php endforeach; ?>
                     <?php if (!empty($service['label'])) : ?>
                         <p class="surfside-weekend__detail"><?php echo esc_html($service['label']); ?></p>
+                    <?php endif; ?>
+                    <?php $exception_notice = surfside_tools_weekend_service_exception_notice($service); ?>
+                    <?php if ($exception_notice !== '') : ?>
+                        <p class="surfside-weekend__detail"><strong><?php echo esc_html($exception_notice); ?></strong></p>
                     <?php endif; ?>
                 </article>
             <?php endforeach; ?>
