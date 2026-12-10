@@ -111,6 +111,7 @@ function surfside_tools_workspace_catalog() {
         'community' => array('title' => 'Community & Communications', 'items' => array(
             array('label' => 'Prayer Requests', 'permission' => 'prayers', 'url' => add_query_arg('tool', 'prayer-requests', $engagement), 'search' => 'prayers praises pending review prayer list'),
             array('label' => 'Push Notifications', 'permission' => 'push', 'url' => surfside_tools_staff_page_url('mobile-app/push-notifications'), 'search' => 'app announcements alerts message audience send'),
+            array('label' => 'Website Popups', 'permission' => 'website_popups', 'url' => surfside_tools_staff_page_url('website-popups'), 'search' => 'website modal popup announcement campaign Christmas seasonal schedule'),
             array('label' => 'Contact Routing', 'url' => surfside_tools_staff_page_url('contact-routing'), 'search' => 'email recipient website contact form prayer', 'permission' => 'contact_routing'),
         )),
         'appearance' => array('title' => 'Appearance', 'items' => array(

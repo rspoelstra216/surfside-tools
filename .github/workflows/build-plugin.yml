@@ -99,6 +99,12 @@ jobs:
       - name: Test service exceptions
         run: php scripts/test-service-exceptions.php
 
+      - name: Test website popup manager
+        run: php scripts/test-website-popups.php
+
+      - name: Check website popup JavaScript
+        run: node --check assets/js/website-popups.js
+
       - name: Test mobile Message Archive REST interface
         run: php scripts/test-mobile-message-archive-api.php
 

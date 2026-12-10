@@ -1,0 +1,25 @@
+/* Public popup and shared staff preview. */
+.ss-public-popup { box-sizing:border-box; width:min(540px,calc(100% - 32px)); max-height:calc(100dvh - 32px); padding:0; border:0; border-radius:18px; background:#fff; color:#071b3a; box-shadow:0 20px 80px #0006; overflow:auto; margin:auto; }
+.ss-public-popup::backdrop { background:rgba(3,16,32,.65); }
+.ss-public-popup-image { display:block; width:100%; max-height:44dvh; object-fit:contain; background:#071b3a; }
+.ss-public-popup-body { padding:28px; text-align:center; }
+.ss-public-popup-title { margin:0 22px 12px; font-size:clamp(1.4rem,4vw,2rem); line-height:1.2; overflow-wrap:anywhere; color:#071b3a; }
+.ss-public-popup-message { white-space:pre-line; overflow-wrap:anywhere; margin:0 0 18px; color:#34425e; }
+.ss-public-popup-close { position:absolute; top:9px; right:9px; display:grid; place-items:center; width:40px; height:40px; background:#fff; color:#071b3a; border:1px solid #cad6e2; border-radius:50%; font-size:26px; line-height:1; cursor:pointer; box-shadow:0 2px 8px #0002; }
+.ss-public-popup-button { display:inline-block; padding:11px 22px; color:#fff!important; background:#0b4f9c; border-radius:9px; font-weight:700; text-decoration:none; }
+.ss-public-popup :is(a,button):focus-visible { outline:3px solid #e5ae37; outline-offset:3px; }
+.ss-popup-manager-grid { display:grid; grid-template-columns:minmax(230px,.7fr) minmax(0,1.3fr); gap:20px; align-items:start; }
+.ss-popup-list-heading,.ss-popup-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
+.ss-popup-list-item { display:grid; gap:5px; padding:12px; border:1px solid #dbe5ee; border-radius:9px; margin:10px 0; text-decoration:none; color:#071b3a; }
+.ss-popup-list-item.is-selected { background:#edf5ff; border-color:#8cb7e4; }
+.ss-popup-list-item span,.ss-popup-help { font-size:.85rem; color:#52647a; }
+.ss-popup-fields { display:grid; gap:16px; }
+.ss-popup-fields label { display:grid; gap:5px; font-weight:600; }
+.ss-popup-fields label[hidden],.ss-popup-image-preview[hidden] { display:none!important; }
+.ss-popup-fields :is(input:not([type=hidden]),textarea,select) { box-sizing:border-box; width:100%; min-height:42px; padding:9px 11px; border:1px solid #c6d1dd; border-radius:8px; font:inherit; font-weight:400; color:#071b3a; background:white; }
+.ss-popup-two { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.ss-popup-image-preview { display:block; max-width:100%; max-height:250px; object-fit:contain; margin:10px 0; border-radius:8px; }
+.ss-popup-notice { padding:12px; border:1px solid #a6cfb4; background:#edf9f0; color:#245c35; border-radius:8px; }
+.ss-popup-notice.is-error { background:#fff0f0; border-color:#e4b4b4; color:#8a2525; }
+.ss-popup-delete { margin-top:20px; padding:8px 0; color:#9b2020; background:none; border:0; text-decoration:underline; cursor:pointer; }
+@media(max-width:760px){.ss-popup-manager-grid,.ss-popup-two{grid-template-columns:1fr}.ss-public-popup-body{padding:22px}}

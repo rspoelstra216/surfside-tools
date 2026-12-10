@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION = 5;
+const SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_VERSION = 6;
 const SURFSIDE_TOOLS_STAFF_PAGES_SCHEMA_OPTION = 'surfside_tools_staff_pages_schema';
 
 /**
@@ -102,6 +102,12 @@ function surfside_tools_staff_page_definitions() {
             'slug' => 'push-notifications',
             'content' => '[surfside_staff_push_notifications]',
             'parent' => 'mobile-app',
+        ),
+        'website-popups' => array(
+            'title' => 'Website Popups',
+            'slug' => 'website-popups',
+            'content' => '[surfside_staff_website_popups]',
+            'parent' => 'dashboard',
         ),
         'site-management' => array(
             'title' => 'Site Management',
