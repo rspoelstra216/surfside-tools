@@ -90,3 +90,8 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
 .kids-account-invitation .kids-account-action { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: .7rem 1rem; margin: .9rem 0 .6rem; background: #176a9a; color: #fff; border: 1px solid #176a9a; border-radius: 2rem; text-decoration: none; font-weight: 700; }
 .kids-account-invitation .kids-account-action:focus-visible { outline: 3px solid #0f4f75; outline-offset: 3px; }
 .kids-account-invitation .kids-account-detail, .kids-account-invitation .kids-account-stores { color: #52636f; font-size: .85rem; }
+
+.kids-web-checkin .kids-guardian-claim { width:100%; box-sizing:border-box; border:1px solid #dce6eb; border-radius:16px; padding:1rem; margin-top:1rem; text-align:center; background:#fff; }
+.kids-guardian-claim h3 { margin:.25rem 0; color:#17212b; }
+.kids-guardian-claim .kids-claim-code { font-size:2rem; font-weight:800; letter-spacing:.22em; color:#17212b; margin:.75rem 0; }
+.kids-claim-qr svg { display:block; width:min(100%,240px); height:auto; margin:auto; }
