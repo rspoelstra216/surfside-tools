@@ -71,11 +71,14 @@ function surfside_kids_roster_read($session_id,$now=null) {
         $id=(int)$row['group_id'];
         if (!isset($classes[$id])) $classes[$id]=array('name'=>$group_names[$id] ?? 'Class unavailable','children'=>array());
         $valid=surfside_kids_family_id_valid($row['verified_child'] ?? null);
-        $allergy=$valid?surfside_kids_label_allergy($row['allergy_status'] ?? null,$row['allergies'] ?? ''):null;
-        // Invalid care data must not be interpreted as "none".
-        if ($allergy===null) $allergy=array('status'=>'unavailable','text'=>'');
+        $status=$row['allergy_status'] ?? 'unknown';
+        $text=$valid?(string)($row['allergies'] ?? ''):'';
+        // Preserve complete care text even if a stored status is inconsistent.
+        $allergy=array('status'=>'unavailable','text'=>$text);
+        if ($valid && in_array($status,array('unknown','none_reported'),true) && $text==='') $allergy['status']=$status;
+        elseif ($valid && $status==='reported' && trim($text)!=='') $allergy['status']='reported';
         $pickup=!$valid || (int)$row['pickup_alert']!==0;
-        $alerts+=(int)($pickup || $allergy['status']==='reported' || $allergy['status']==='unavailable');
+        $alerts+=(int)($pickup || $allergy['status']!=='none_reported' || !empty($row['medical_notes']) || !empty($row['care_instructions']));
         $classes[$id]['children'][]=array(
             'name'=>$valid?trim(($row['preferred_name']!==''?$row['preferred_name']:$row['first_name']).' '.$row['last_name']):'Child record unavailable',
             'checked_in_at'=>$row['checked_in_at'],
