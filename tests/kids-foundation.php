@@ -20,7 +20,12 @@ function sanitize_key($value) { return preg_replace('/[^a-z0-9_-]/', '', strtolo
 function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
 function surfside_tools_current_firebase_permission() { return array('role'=>$GLOBALS['role']); }
 function add_action(...$args) {}
-function add_filter(...$args) {}
+function add_filter(...$args) {
+    if (($args[0] ?? '')==='wp_mail_from_name') $GLOBALS['kids_email_sender_filter']=$args[1];
+}
+function remove_filter(...$args) {
+    if (($args[0] ?? '')==='wp_mail_from_name' && ($GLOBALS['kids_email_sender_filter'] ?? null)===$args[1]) unset($GLOBALS['kids_email_sender_filter']);
+}
 function add_shortcode(...$args) {}
 function surfside_tools_staff_page_url($path) { return '/dashboard/' . $path; }
 function add_query_arg($key, $value, $url) { return $url . '?' . $key . '=' . $value; }
@@ -2100,7 +2105,8 @@ class KidsEmailInviteFixture extends KidsParentFixture {
     }
 }
 function wp_mail($to,$subject,$body) {
-    $GLOBALS['kids_email_fixture_mail'][]=array('to'=>$to,'subject'=>$subject,'body'=>$body);
+    $filter=$GLOBALS['kids_email_sender_filter'] ?? null;
+    $GLOBALS['kids_email_fixture_mail'][]=array('to'=>$to,'subject'=>$subject,'body'=>$body,'sender_name'=>$filter?$filter('WordPress'):'WordPress');
     return true;
 }
 $wpdb=new KidsEmailInviteFixture();
@@ -2134,6 +2140,8 @@ expect(surfside_kids_email_link_request($claims),array('status'=>'requested'),'g
 expect(count($GLOBALS['kids_email_fixture_mail']),1,'one code emailed');
 $mail=$GLOBALS['kids_email_fixture_mail'][0];
 expect($mail['to'],'invite@example.invalid','send only to stored guardian email');
+expect($mail['sender_name'],'Surfside','linking email branded as Surfside');
+expect(isset($GLOBALS['kids_email_sender_filter']),false,'sender filter removed after delivery');
 preg_match('/[0-9a-f]{64}/',$mail['body'],$code_match);
 $code=$code_match[0];
 expect(str_contains(json_encode($wpdb->rows),$code),false,'raw secret never stored');
