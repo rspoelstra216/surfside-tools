@@ -2142,10 +2142,30 @@ $mail=$GLOBALS['kids_email_fixture_mail'][0];
 expect($mail['to'],'invite@example.invalid','send only to stored guardian email');
 expect($mail['sender_name'],'Surfside','linking email branded as Surfside');
 expect(isset($GLOBALS['kids_email_sender_filter']),false,'sender filter removed after delivery');
-preg_match('/[0-9a-f]{64}/',$mail['body'],$code_match);
+preg_match('/(?<=\n\n)[0-9]{6}(?=\n\n)/',$mail['body'],$code_match);
 $code=$code_match[0];
-expect(str_contains(json_encode($wpdb->rows),$code),false,'raw secret never stored');
-expect($wpdb->rows['fixture_surfside_kids_parent_invites'][0]['state'],'email_pending','email issuance state');
+$invite=$wpdb->rows['fixture_surfside_kids_parent_invites'][0];
+expect(strlen($code),6,'six-digit email code including leading zeros');
+expect($invite['token_hash']===hash('sha256',$code),false,'short code not stored as easily brute-forced plain hash');
+expect($invite['token_hash'],surfside_kids_email_code_hash($code,$hash_b,$guardian,surfside_kids_invite_email_hash($claims['email']),$invite['created_at']),'short code bound to account and guardian');
+expect($invite['state'],'email_code_0','email issuance state');
+$wrong_code=$code==='000000'?'000001':'000000';
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$wrong_code))),true,'incorrect short code rejected');
+expect($wpdb->rows['fixture_surfside_kids_parent_invites'][0]['state'],'email_code_1','failed attempt persisted');
+$other_identity=$claims;$other_identity['sub']='parent-a';
+expect(is_wp_error(surfside_kids_invite_redeem($other_identity,array('code'=>$code))),true,'same email on another UID cannot redeem code');
+expect($wpdb->rows['fixture_surfside_kids_parent_invites'][0]['state'],'email_code_2','cross-account guess counted');
+for ($attempt=3;$attempt<=5;$attempt++) {
+    expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$wrong_code))),true,'incorrect code denied');
+    expect($wpdb->rows['fixture_surfside_kids_parent_invites'][0]['state'],'email_code_'.$attempt,'attempt count advances under lock');
+}
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$code))),true,'exhausted code cannot be redeemed even if correct');
+expect(surfside_kids_email_link_issue($claims),null,'exhaustion cannot reset issuance window');
+$wpdb->rows['fixture_surfside_kids_parent_invites'][0]['expires_at']='2000-01-01 00:00:00';
+expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$code))),true,'expired code denied');
+$issued=surfside_kids_email_link_issue($claims);
+$code=$issued['code'];
+expect($wpdb->rows['fixture_surfside_kids_parent_invites'][0]['state'],'email_code_0','new code after expiry resets attempts');
 expect(surfside_kids_email_link_request($claims),array('status'=>'requested'),'repeat response remains generic');
 expect(count($GLOBALS['kids_email_fixture_mail']),1,'repeat request does not send another email');
 $wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$cid,'subject_id'=>$guardian,

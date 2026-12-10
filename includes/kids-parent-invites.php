@@ -43,6 +43,24 @@ function surfside_kids_email_link_eligible($family,$guardian) {
     return !$wpdb->last_error && surfside_kids_family_id_valid($id);
 }
 
+/** Store the attempt counter in the existing bounded state column.
+ * email_code_5 is exhausted, but still occupies the issuance window.
+ */
+function surfside_kids_email_code_attempts($state) {
+    return is_string($state) && preg_match('/\Aemail_code_([0-5])\z/',$state,$match) ? (int)$match[1] : null;
+}
+
+function surfside_kids_invite_pending($state) {
+    return in_array($state,array('pending','email_pending'),true) || surfside_kids_email_code_attempts($state)!==null;
+}
+
+/** A short code is never a global lookup key. Bind its keyed digest to the
+ * verified account, guardian, email and invitation issuance time.
+ */
+function surfside_kids_email_code_hash($code,$hash,$guardian,$email,$created) {
+    return hash_hmac('sha256','surfside-kids-email-code-v1|'.$hash.'|'.$guardian.'|'.$email.'|'.$created.'|'.$code,wp_salt('auth'));
+}
+
 /** Reserve one short-lived email invitation under the existing family lock.
  * Keep staff invitations separate by state; never replace an active one.
  * Return the secret only internally for delivery to the stored address.
@@ -76,11 +94,12 @@ function surfside_kids_email_link_issue($claims) {
         $now=time();
         if ($wpdb->last_error || ($invite && ($invite['family_id']!==$family ||
             $invite['state']==='cancelled' ||
-            (in_array($invite['state'],array('pending','email_pending'),true) && $invite['expires_at']>gmdate('Y-m-d H:i:s',$now))))) return null;
+            (surfside_kids_invite_pending($invite['state']) && $invite['expires_at']>gmdate('Y-m-d H:i:s',$now))))) return null;
         // One email per guardian per validity window. Staff can issue/cancel separately.
-        $code=bin2hex(random_bytes(32));
-        $fields=array('family_id'=>$family,'token_hash'=>hash('sha256',$code),'email_hash'=>$email,
-            'expires_at'=>gmdate('Y-m-d H:i:s',$now+900),'state'=>'email_pending','created_at'=>gmdate('Y-m-d H:i:s',$now));
+        $code=sprintf('%06d',random_int(0,999999));
+        $created=gmdate('Y-m-d H:i:s',$now);
+        $fields=array('family_id'=>$family,'token_hash'=>surfside_kids_email_code_hash($code,$hash,$guardian,$email,$created),'email_hash'=>$email,
+            'expires_at'=>gmdate('Y-m-d H:i:s',$now+900),'state'=>'email_code_0','created_at'=>$created);
         $ok=$invite ? surfside_kids_family_edit_update($t['parent_invites'],$fields,array('guardian_id'=>$guardian),$marker)
             : surfside_kids_family_insert($t['parent_invites'],array('guardian_id'=>$guardian)+$fields,$marker);
         if (!$ok) return null;
@@ -114,8 +133,8 @@ function surfside_kids_email_link_request($claims) {
         add_filter('wp_mail_from_name',$sender_name,PHP_INT_MAX);
         try {
             wp_mail($issued['email'],'Surfside Kids family linking code',
-                "You requested to link your existing Surfside Kids family to My Surfside.\n\nCopy this code into My Family in the Surfside app:\n\n".$issued['code'].
-                "\n\nThis code expires in 15 minutes. Do not share it. If you did not request it, ignore this message or contact Surfside Kids.");
+                "You requested to link your existing Surfside Kids family to My Surfside.\n\nEnter this six-digit code in My Family in the Surfside app:\n\n".$issued['code'].
+                "\n\nThis code expires in 15 minutes or after five incorrect attempts. Do not share it. If you did not request it, ignore this message or contact Surfside Kids.");
         } finally {
             remove_filter('wp_mail_from_name',$sender_name,PHP_INT_MAX);
         }
@@ -183,12 +202,12 @@ function surfside_kids_invite_staff($action,$family,$guardian,$confirmed=false) 
                 : surfside_kids_family_insert($t['parent_invites'],array('guardian_id'=>$guardian)+$fields,$marker);
             if (!$ok) return null;
         } elseif ($action==='cancel') {
-            if (!$invite || !in_array($invite['state'],array('pending','email_pending'),true) ||
+            if (!$invite || !surfside_kids_invite_pending($invite['state']) ||
                 !surfside_kids_family_edit_update($t['parent_invites'],array('state'=>'cancelled'),array('guardian_id'=>$guardian),$marker)) return null;
         } else {
             if (!$account || $account['state']!=='active' ||
                 !surfside_kids_family_edit_update($t['parent_accounts'],array('state'=>'revoked'),array('uid_hash'=>$account['uid_hash']),$marker)) return null;
-            if ($invite && in_array($invite['state'],array('pending','email_pending'),true) &&
+            if ($invite && surfside_kids_invite_pending($invite['state']) &&
                 !surfside_kids_family_edit_update($t['parent_invites'],array('state'=>'cancelled'),array('guardian_id'=>$guardian),$marker)) return null;
         }
         $audit=surfside_kids_invite_audit($family,$guardian,'staff_account_'.$action,$marker);
@@ -216,12 +235,19 @@ function surfside_kids_invite_redeem($claims,$raw) {
     $hash=surfside_kids_parent_uid_hash($claims);
     $email=surfside_kids_invite_email_hash($claims['email'] ?? null);
     $code=is_array($raw)?($raw['code'] ?? null):null;
-    if ($email===null || !is_string($code) || !preg_match('/\A[0-9a-f]{64}\z/',trim($code))) return surfside_kids_parent_error('invalid',400);
-    $token=hash('sha256',trim($code));
+    if ($email===null || !is_string($code) || !preg_match('/\A(?:[0-9]{6}|[0-9a-f]{64})\z/',trim($code))) return surfside_kids_parent_error('invalid',400);
+    $code=trim($code);
+    $short=strlen($code)===6;
+    $token=$short?null:hash('sha256',$code);
+    if ($short) {
+        $rate=surfside_tools_public_api_rate_limit('kids_email_code_redeem',30,900);
+        if (is_wp_error($rate)) return $rate;
+    }
     global $wpdb;
     $t=surfside_kids_family_table_names();$old=$wpdb->suppress_errors(true);$transaction=false;
     try {
-        $hint=$wpdb->get_row($wpdb->prepare("SELECT guardian_id,family_id FROM {$t['parent_invites']} WHERE token_hash=%s",$token),ARRAY_A);
+        $hint=$short?surfside_kids_email_link_candidate($claims['email']):
+            $wpdb->get_row($wpdb->prepare("SELECT guardian_id,family_id FROM {$t['parent_invites']} WHERE token_hash=%s",$token),ARRAY_A);
         if ($wpdb->last_error || !$hint) return surfside_kids_parent_error('denied',403);
         $family=$hint['family_id'];$guardian=$hint['guardian_id'];
         if (!surfside_kids_family_id_valid($family) || !surfside_kids_family_id_valid($guardian)) return surfside_kids_parent_error('denied',403);
@@ -234,11 +260,33 @@ function surfside_kids_invite_redeem($claims,$raw) {
         $adult=surfside_kids_invite_guardian($family,$guardian);
         if (!$adult) return surfside_kids_parent_error('denied',403);
         $invite=surfside_kids_invite_row($guardian);
-        if ($wpdb->last_error || !$invite || $invite['family_id']!==$family ||
-            !surfside_kids_invite_valid($invite,$token,$email,surfside_kids_invite_email_hash($adult['email']),gmdate('Y-m-d H:i:s')))
-            return surfside_kids_parent_error('denied',403);
-        if ($invite['state']==='email_pending' && (surfside_kids_email_link_candidate($claims['email'])!==array('family_id'=>$family,'guardian_id'=>$guardian) ||
+        if ($wpdb->last_error || !$invite || $invite['family_id']!==$family) return surfside_kids_parent_error('denied',403);
+        $now=gmdate('Y-m-d H:i:s');
+        $current_email=surfside_kids_invite_email_hash($adult['email']);
+        if (($short || $invite['state']==='email_pending') &&
+            (surfside_kids_email_link_candidate($claims['email'])!==array('family_id'=>$family,'guardian_id'=>$guardian) ||
             !surfside_kids_email_link_eligible($family,$guardian))) return surfside_kids_parent_error('denied',403);
+        if ($short) {
+            $attempts=surfside_kids_email_code_attempts($invite['state']);
+            if ($attempts===null || $attempts>=5 || $invite['expires_at']<=$now ||
+                $current_email!==$email || !hash_equals($invite['email_hash'],$email)) return surfside_kids_parent_error('denied',403);
+            $token=surfside_kids_email_code_hash($code,$hash,$guardian,$email,$invite['created_at']);
+            if (!hash_equals($invite['token_hash'],$token)) {
+                // Count each failed short-code guess while holding the same
+                // family and invitation locks. Exhaustion does not allow
+                // requesting a fresh code before the original expiry.
+                $next='email_code_'.($attempts+1);
+                if (!surfside_kids_family_edit_update($t['parent_invites'],array('state'=>$next),array('guardian_id'=>$guardian,'state'=>$invite['state']),$marker))
+                    return surfside_kids_parent_error('failed',503);
+                $saved=surfside_kids_invite_row($guardian);
+                if ($wpdb->last_error || !$saved || $saved['state']!==$next || $saved['token_hash']!==$invite['token_hash'] ||
+                    $wpdb->query('COMMIT')===false) return surfside_kids_parent_error('failed',503);
+                $transaction=false;
+                return surfside_kids_parent_error('denied',403);
+            }
+        } elseif (!surfside_kids_invite_valid($invite,$token,$email,$current_email,$now)) {
+            return surfside_kids_parent_error('denied',403);
+        }
         $existing=surfside_kids_parent_account($hash);
         if ($wpdb->last_error || $existing) return surfside_kids_parent_error('conflict',409);
         $bound=surfside_kids_invite_guardian_account($guardian);
@@ -295,12 +343,12 @@ function surfside_kids_invite_panel($profile,$adult) {
     if ($wpdb->last_error) return;
     $invite=$wpdb->get_row($wpdb->prepare("SELECT state,expires_at FROM {$t['parent_invites']} WHERE guardian_id=%s AND family_id=%s",$guardian,$family),ARRAY_A);
     if ($wpdb->last_error) return;
-    $status=$account ? ($account['state']==='active'?'Linked':'Revoked') : (in_array($invite['state'] ?? '',array('pending','email_pending'),true) && $invite['expires_at']>gmdate('Y-m-d H:i:s')?'Invitation pending':'Not linked');
+    $status=$account ? ($account['state']==='active'?'Linked':'Revoked') : (surfside_kids_invite_pending($invite['state'] ?? '') && $invite['expires_at']>gmdate('Y-m-d H:i:s')?'Invitation pending':'Not linked');
     echo '<details class="surfside-kids-profile-edit"><summary>My Surfside account · '.esc_html($status).'</summary>';
     if ($account && $account['state']!=='active') echo '<p>Account recovery requires a separate reviewed workflow.</p>';
     else {
         $actions=$account?array('revoke'=>'Revoke account access'):array('issue'=>'Create invitation');
-        if (!$account && in_array($invite['state'] ?? '',array('pending','email_pending'),true)) $actions['cancel']='Cancel invitation';
+        if (!$account && surfside_kids_invite_pending($invite['state'] ?? '')) $actions['cancel']='Cancel invitation';
         foreach ($actions as $action=>$label) {
             if ($action==='issue' && surfside_kids_invite_email_hash($adult['email'])===null) { echo '<p>Add the verified account email before creating an invitation.</p>'; continue; }
             $nonce='surfside_kids_invite_'.$action.'_'.$family.'_'.$guardian;
