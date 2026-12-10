@@ -402,55 +402,150 @@ function surfside_tools_calendar_handle_service_exception($restore) {
     return surfside_tools_calendar_service_exception_notice('Choose a saved weekly service.', true);
 }
 
+function surfside_tools_calendar_exception_valid_date($date) {
+    if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) return false;
+    list($year, $month, $day) = array_map('intval', explode('-', $date));
+    return checkdate($month, $day, $year);
+}
+
+function surfside_tools_calendar_exception_is_recurring($event) {
+    return in_array($event['recurrence_type'] ?? 'none', array('daily','weekly','monthly_date','monthly_weekday'), true);
+}
+
+/** Shared mutation for the individual event editor and Schedule Exceptions tab. */
+function surfside_tools_calendar_change_event_exception($event_id, $occurrence_date, $restore) {
+    $event = surfside_tools_calendar_get_event($event_id);
+    if (!$event || !surfside_tools_calendar_exception_valid_date($occurrence_date)) {
+        return '<div class="surfside-calendar-notice surfside-calendar-error">That occurrence could not be found.</div>';
+    }
+    if (!surfside_tools_calendar_exception_is_recurring($event)) {
+        return '<div class="surfside-calendar-notice surfside-calendar-error">Only recurring events can skip an individual occurrence.</div>';
+    }
+
+    $exceptions = array_values(array_unique((array) ($event['recurrence_exceptions'] ?? array())));
+
+    if ($restore) {
+        $exceptions = array_values(array_diff($exceptions, array($occurrence_date)));
+        sort($exceptions);
+        update_post_meta($event_id, '_surfside_event_recurrence_exceptions', $exceptions);
+    if (function_exists('surfside_tools_purge_cache')) surfside_tools_purge_cache();
+        return '<div class="surfside-calendar-notice surfside-calendar-success">Occurrence restored.</div>';
+    }
+
+    $matches = surfside_tools_calendar_event_occurrences($event, $occurrence_date, $occurrence_date);
+    if (empty($matches)) {
+        return '<div class="surfside-calendar-notice surfside-calendar-error">That date is not an active occurrence of this event.</div>';
+    }
+
+    $exceptions[] = $occurrence_date;
+    $exceptions = array_values(array_unique($exceptions));
+    sort($exceptions);
+    update_post_meta($event_id, '_surfside_event_recurrence_exceptions', $exceptions);
+        if (function_exists('surfside_tools_purge_cache')) surfside_tools_purge_cache();
+    return '<div class="surfside-calendar-notice surfside-calendar-success">Only the selected occurrence was removed. The recurring series is unchanged.</div>';
+
+}
+
+/** New tab actions use typed identifiers so event IDs cannot collide with service keys. */
+function surfside_tools_calendar_handle_schedule_exception($restore) {
+    if (!surfside_tools_calendar_can_manage_service_exceptions()) {
+        return surfside_tools_calendar_service_exception_notice('You do not have permission to manage schedule exceptions.', true);
+    }
+    $target = isset($_POST['exception_target']) && is_string($_POST['exception_target']) ? wp_unslash($_POST['exception_target']) : '';
+    $date = isset($_POST['exception_date']) && is_string($_POST['exception_date']) ? wp_unslash($_POST['exception_date']) : '';
+    if (!surfside_tools_calendar_exception_valid_date($date)) {
+        return surfside_tools_calendar_service_exception_notice('Choose a valid date.', true);
+    }
+    if (strpos($target, 'service:') === 0) {
+        // Keep the existing service validation and canonical storage.
+        $_POST['exception_service'] = substr($target, 8);
+        return surfside_tools_calendar_handle_service_exception($restore);
+    }
+    if (preg_match('/^event:([1-9][0-9]*)$/D', $target, $matches)) {
+        $id = absint($matches[1]);
+        if (get_post_status($id) !== 'publish') {
+            return surfside_tools_calendar_service_exception_notice('Choose a published recurring event.', true);
+        }
+        return surfside_tools_calendar_change_event_exception($id, $date, $restore);
+    }
+    return surfside_tools_calendar_service_exception_notice('Choose a recurring event or worship service.', true);
+}
+
 function surfside_tools_calendar_render_service_exceptions() {
     if (!surfside_tools_calendar_can_manage_service_exceptions()) {
         return '';
     }
     $services = surfside_tools_site_information_services();
+    $today = current_datetime()->format('Y-m-d');
     $exceptions = array();
+    $recurring = array();
     foreach ($services as $service) {
-        foreach (surfside_tools_service_upcoming_cancellations($service) as $date) {
-            $exceptions[] = array('service' => $service, 'date' => $date);
+        foreach (surfside_tools_service_upcoming_cancellations($service, $today) as $date) {
+            $exceptions[] = array('target'=>'service:' . $service['key'], 'label'=>$service['label'], 'date'=>$date);
+        }
+    }
+    foreach (surfside_tools_calendar_get_all_events() as $event) {
+        if (!surfside_tools_calendar_exception_is_recurring($event)) continue;
+        $target = 'event:' . $event['id'];
+        // Ended series are not selectable for new skips, but existing future exceptions remain restorable.
+        if (empty($event['recurrence_end_date']) || $event['recurrence_end_date'] >= $today) {
+            $recurring[] = $event;
+        }
+        foreach (array_unique((array)($event['recurrence_exceptions'] ?? array())) as $date) {
+            if (surfside_tools_calendar_exception_valid_date($date) && $date >= $today) {
+                $exceptions[] = array('target'=>$target, 'label'=>$event['title'], 'date'=>$date);
+            }
         }
     }
     usort($exceptions, static function ($a, $b) {
-        return strcmp($a['date'], $b['date']);
+        return strcmp($a['date'], $b['date']) ?: strcasecmp($a['label'], $b['label']);
     });
     ob_start(); ?>
     <section id="surfside-calendar-service-exceptions" class="surfside-calendar-panel surfside-calendar-service-exceptions" aria-labelledby="surfside-calendar-service-exceptions-title">
         <div class="surfside-calendar-panel-heading">
-            <h2 id="surfside-calendar-service-exceptions-title">Service Exceptions</h2>
-            <p>Skip individual worship services without changing the regular weekly schedule.</p>
+            <h2 id="surfside-calendar-service-exceptions-title">Schedule Exceptions</h2>
+            <p>Skip individual worship services or recurring events without changing the regular schedule.</p>
         </div>
         <form method="post" class="surfside-calendar-skip-form">
             <?php wp_nonce_field('surfside_calendar_manager', 'surfside_calendar_nonce'); ?>
-            <input type="hidden" name="surfside_calendar_action" value="skip_service">
-            <label>Service
-                <select name="exception_service" required>
-                    <?php foreach ($services as $service) : ?>
-                        <option value="<?php echo esc_attr($service['key']); ?>"><?php echo esc_html($service['label'] . ' · ' . $service['day'] . ' · ' . $service['time']); ?></option>
-                    <?php endforeach; ?>
+            <input type="hidden" name="surfside_calendar_action" value="skip_schedule">
+            <label>Recurring event or service
+                <select name="exception_target" required>
+                    <option value="">Choose an event or service</option>
+                    <optgroup label="Worship services">
+                        <?php foreach ($services as $service) : ?>
+                            <option value="<?php echo esc_attr('service:' . $service['key']); ?>"><?php echo esc_html($service['label'] . ' · ' . $service['day'] . ' · ' . $service['time']); ?></option>
+                        <?php endforeach; ?>
+                    </optgroup>
+                    <?php if ($recurring) : ?>
+                        <optgroup label="Recurring calendar events">
+                            <?php foreach ($recurring as $event) : ?>
+                                <option value="<?php echo esc_attr('event:' . $event['id']); ?>"><?php echo esc_html($event['title'] . ' · ' . surfside_tools_calendar_recurrence_label($event) . ' · ' . surfside_tools_calendar_format_time_range($event)); ?></option>
+                            <?php endforeach; ?>
+                        </optgroup>
+                    <?php endif; ?>
                 </select>
             </label>
             <label>Date to skip <input type="date" name="exception_date" required></label>
-            <button type="submit">Skip service</button>
+            <button type="submit">Skip occurrence</button>
         </form>
+        <p>For regular worship, select the entry under Worship services so service notices and the livestream schedule are updated too. Only dates that match the selected recurrence can be skipped.</p>
         <?php if ($exceptions) : ?>
-            <strong class="surfside-calendar-skipped-heading">Upcoming skipped services</strong>
+            <strong class="surfside-calendar-skipped-heading">Upcoming skipped dates</strong>
             <div class="surfside-calendar-skipped-list">
                 <?php foreach ($exceptions as $exception) : ?>
                     <form method="post">
                         <?php wp_nonce_field('surfside_calendar_manager', 'surfside_calendar_nonce'); ?>
-                        <input type="hidden" name="surfside_calendar_action" value="restore_service">
-                        <input type="hidden" name="exception_service" value="<?php echo esc_attr($exception['service']['key']); ?>">
+                        <input type="hidden" name="surfside_calendar_action" value="restore_schedule">
+                        <input type="hidden" name="exception_target" value="<?php echo esc_attr($exception['target']); ?>">
                         <input type="hidden" name="exception_date" value="<?php echo esc_attr($exception['date']); ?>">
-                        <span><?php echo esc_html($exception['service']['label'] . ' · ' . surfside_tools_calendar_format_date($exception['date'])); ?></span>
+                        <span><?php echo esc_html($exception['label'] . ' · ' . surfside_tools_calendar_format_date($exception['date'])); ?></span>
                         <button type="submit">Restore</button>
                     </form>
                 <?php endforeach; ?>
             </div>
         <?php else : ?>
-            <p>No upcoming service exceptions.</p>
+            <p>No upcoming schedule exceptions.</p>
         <?php endif; ?>
     </section>
     <?php return ob_get_clean();
@@ -469,6 +564,10 @@ function surfside_tools_calendar_handle_submission() {
 
     if (!isset($_POST['surfside_calendar_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['surfside_calendar_nonce'])), 'surfside_calendar_manager')) {
         return '<div class="surfside-calendar-notice surfside-calendar-error">Security check failed. Please refresh and try again.</div>';
+    }
+
+    if ($action === 'skip_schedule' || $action === 'restore_schedule') {
+        return surfside_tools_calendar_handle_schedule_exception($action === 'restore_schedule');
     }
 
     if ($action === 'skip_service' || $action === 'restore_service') {
@@ -496,37 +595,9 @@ function surfside_tools_calendar_handle_submission() {
 
     if ($action === 'delete_occurrence' || $action === 'restore_occurrence') {
         $event_id = isset($_POST['event_id']) ? absint($_POST['event_id']) : 0;
-        $occurrence_date = isset($_POST['occurrence_date'])
-            ? surfside_tools_calendar_date_for_input(wp_unslash($_POST['occurrence_date']))
-            : '';
-        $event = surfside_tools_calendar_get_event($event_id);
-
-        if (!$event || $occurrence_date === '') {
-            return '<div class="surfside-calendar-notice surfside-calendar-error">That occurrence could not be found.</div>';
-        }
-        if (($event['recurrence_type'] ?? 'none') === 'none') {
-            return '<div class="surfside-calendar-notice surfside-calendar-error">Only recurring events can skip an individual occurrence.</div>';
-        }
-
-        $exceptions = array_values(array_unique((array) ($event['recurrence_exceptions'] ?? array())));
-
-        if ($action === 'restore_occurrence') {
-            $exceptions = array_values(array_diff($exceptions, array($occurrence_date)));
-            sort($exceptions);
-            update_post_meta($event_id, '_surfside_event_recurrence_exceptions', $exceptions);
-            return '<div class="surfside-calendar-notice surfside-calendar-success">Occurrence restored.</div>';
-        }
-
-        $matches = surfside_tools_calendar_event_occurrences($event, $occurrence_date, $occurrence_date);
-        if (empty($matches)) {
-            return '<div class="surfside-calendar-notice surfside-calendar-error">That date is not an active occurrence of this event.</div>';
-        }
-
-        $exceptions[] = $occurrence_date;
-        $exceptions = array_values(array_unique($exceptions));
-        sort($exceptions);
-        update_post_meta($event_id, '_surfside_event_recurrence_exceptions', $exceptions);
-        return '<div class="surfside-calendar-notice surfside-calendar-success">Only the selected occurrence was removed. The recurring series is unchanged.</div>';
+        $occurrence_date = isset($_POST['occurrence_date']) && is_string($_POST['occurrence_date'])
+            ? surfside_tools_calendar_date_for_input(wp_unslash($_POST['occurrence_date'])) : '';
+        return surfside_tools_calendar_change_event_exception($event_id, $occurrence_date, $action === 'restore_occurrence');
     }
 
     if ($action !== 'save') {
