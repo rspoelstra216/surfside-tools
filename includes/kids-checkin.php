@@ -388,7 +388,7 @@ function surfside_kids_handle_foundation_action() {
     if (in_array($action, array('queue_test_print','queue_protocol_test','queue_live_test','queue_family_test','cancel_live_test','cancel_test_print'), true)) {
         $result = surfside_kids_handle_print_queue_action($action);
         wp_safe_redirect(add_query_arg('kids_result', $result,
-            surfside_tools_staff_page_url('surfside-kids')) . '#surfside-kids-print-queue', 303);
+            surfside_kids_dashboard_url('printing')) . '#surfside-kids-print-queue', 303);
         exit;
     }
     if (in_array($action, array('save_station','save_printer','seed_stations'), true)) {
@@ -441,17 +441,18 @@ function surfside_kids_foundation_button($action, $label, $primary = false) {
     <?php
 }
 
-function surfside_kids_dashboard_url($view = 'printing') {
+function surfside_kids_dashboard_url($view = 'attendance') {
     $url = surfside_tools_staff_page_url('surfside-kids');
-    return in_array($view,array('settings','families','sessions'),true) ? add_query_arg('kids_view',$view,$url) : $url;
+    return in_array($view,array('settings','families','sessions','printing'),true) ? add_query_arg('kids_view',$view,$url) : $url;
 }
 
 function surfside_kids_dashboard_view($requested) {
     if (!surfside_kids_operational()) return 'settings';
     if ($requested === 'sessions' && surfside_kids_sessions_access()) return 'sessions';
     if ($requested === 'families' && surfside_kids_can_manage() && is_ssl()) return 'families';
-    return $requested === 'settings' && (surfside_kids_can_manage() || surfside_kids_can_configure_module())
-        ? 'settings' : 'printing';
+    if ($requested === 'settings' && (surfside_kids_can_manage() || surfside_kids_can_configure_module())) return 'settings';
+    if ($requested === 'printing' && surfside_kids_can_manage()) return 'printing';
+    return surfside_kids_roster_access() ? 'attendance' : 'printing';
 }
 
 function surfside_kids_foundation_shortcode() {
@@ -527,14 +528,16 @@ function surfside_kids_foundation_shortcode() {
             <h1>Surfside Kids</h1>
             <p class="surfside-staff-muted">Check-in and attendance management</p>
         </section>
-        <?php if ($operational && (surfside_kids_can_manage() || $configure)) : ?>
+        <?php if ($operational && (surfside_kids_can_manage() || $configure || surfside_kids_roster_access())) : ?>
             <nav class="surfside-kids-nav" aria-label="Surfside Kids">
-                <?php $views = array('printing'=>'Printing','settings'=>'Settings'); if (surfside_kids_can_manage() && is_ssl()) $views = array('families'=>'Families','sessions'=>'Services & Events') + $views; foreach ($views as $key=>$label) : ?>
+                <?php $views = surfside_kids_roster_access()?array('attendance'=>'Attendance'):array(); if (surfside_kids_can_manage() && is_ssl()) $views += array('families'=>'Families','sessions'=>'Services & Events'); if (surfside_kids_can_manage()) $views['printing']='Printing'; if (surfside_kids_can_manage() || $configure) $views['settings']='Settings'; foreach ($views as $key=>$label) : ?>
                     <a href="<?php echo esc_url(surfside_kids_dashboard_url($key)); ?>" <?php if ($view === $key) echo 'aria-current="page"'; ?>><?php echo esc_html($label); ?></a>
                 <?php endforeach; ?>
             </nav>
         <?php endif; ?>
-        <?php if ($view === 'families' && surfside_kids_can_manage() && is_ssl()) : ?>
+        <?php if ($view === 'attendance' && surfside_kids_roster_access()) : ?>
+            <?php surfside_kids_roster_panel(); ?>
+        <?php elseif ($view === 'families' && surfside_kids_can_manage() && is_ssl()) : ?>
             <?php surfside_kids_families_panel($result); ?>
         <?php elseif ($view === 'sessions' && surfside_kids_sessions_access()) : ?>
             <?php surfside_kids_sessions_panel($result); ?>
@@ -624,3 +627,5 @@ require_once __DIR__ . '/kids-checkin-completion.php';
 require_once __DIR__ . '/kids-label-payload.php';
 
 require_once __DIR__ . '/kids-family-print.php';
+
+require_once __DIR__ . '/kids-roster.php';
