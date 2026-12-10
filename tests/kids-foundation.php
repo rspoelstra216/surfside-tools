@@ -2462,6 +2462,40 @@ expect(is_wp_error(surfside_kids_record_test_attendance($claims,$next,$one)),tru
 expect(isset($wpdb->rows['fixture_surfside_kids_print_jobs']),false,'no printing triggered');
 echo "Synthetic attendance and family security code checks passed.\n";
 
+// Test authorized recovery projection independently of check-in availability.
+class KidsGuardianClaimFixture extends KidsAttendanceFixture {
+    public $claim_rows=array();
+    public function get_results($query,$mode) {
+        if (is_array($query) && str_starts_with($query[0],'SELECT DISTINCT s.id AS session_id')) {
+            expect(str_contains($query[0],"a.guardian_id=p.guardian_id"),true,'claim recovery limited to recording guardian');
+            expect(str_contains($query[0],"a.state='checked_in'"),true,'only outstanding attendance');
+            expect(str_contains($query[0],'a.requires_guardian_pickup=1'),true,'youth excluded');
+            expect(str_contains($query[0],"e.kind='guardian_checkin'"),true,'current checkin grant required');
+            expect(str_contains($query[0],"x.state IN ('active','removal_requested')"),true,'restrictions excluded');
+            return $this->claim_rows;
+        }
+        return parent::get_results($query,$mode);
+    }
+}
+$wpdb=new KidsGuardianClaimFixture();
+$a=surfside_kids_parent_register($hash_a,$parent_raw);
+$family=surfside_kids_parent_account($hash_a)['family_id'];
+$now=time();
+expect(surfside_kids_parent_guardian_claims($hash_a,$now),array('claims'=>array()),'no outstanding claim');
+$row=array('session_id'=>str_repeat('e',32),'session_name'=>'Test service','family_id'=>$family,
+    'starts_at'=>gmdate('Y-m-d H:i:s',$now-7200),'checked_in_at'=>gmdate('Y-m-d H:i:s',$now-3600),'security_code'=>'ABC234');
+$wpdb->claim_rows=array($row,$row);
+$tags=surfside_kids_parent_guardian_claims($hash_a,$now)['claims'];
+expect(count($tags),1,'siblings use one digital claim card');
+expect($tags[0]['security_code'],'ABC234','recover original printed code');
+expect($tags[0]['qr_token'],surfside_kids_guardian_claim_tag($family,$row['session_id'],'ABC234',$row['session_name'],$row['starts_at'],gmdate('Y-m-d H:i:s',$now+82800))['qr_token'],'stable signed claim');
+expect(is_wp_error(surfside_kids_parent_guardian_claims($hash_b,$now)),true,'unlinked identity cannot recover tags');
+expect(surfside_kids_parent_guardian_claims($hash_a,$now+86400),array('claims'=>array()),'expired display not recovered');
+$wpdb->claim_rows[0]['family_id']=str_repeat('9',32);
+expect(is_wp_error(surfside_kids_parent_guardian_claims($hash_a,$now)),true,'wrong family row fails closed');
+echo "Guardian claim recovery contract checks passed.\n";
+
+
 
 // Preparation is a read-only preview; the eventual completion must reauthorize.
 class KidsCheckinPreparationFixture extends KidsAttendanceFixture {
@@ -3295,6 +3329,12 @@ $select=array('surfside_kids_web_csrf'=>$csrf,'session_id'=>$session,'selected'=
     'group'=>array_fill_keys($children,'1'));
 $reply=surfside_kids_web_selection_submit($cookie,$select,$origin,'same-origin',null,true);
 expect($reply['completed'],true,'guest uses existing final check-in');
+$tag=$reply['guardian_claim'];
+expect($tag['security_code'],$wpdb->rows['fixture_surfside_kids_session_claims'][0]['security_code'],'phone receipt matches printed claim code');
+expect(str_starts_with($tag['qr_token'],'skc1.'.$session.'.'.$tag['security_code'].'.'),true,'QR scoped to session and claim');
+expect(str_contains($tag['qr_token'],$state['family']),false,'QR does not expose family identifier');
+expect(surfside_kids_guardian_claim_tag($state['family'],$session,'INVALID','Guest test',gmdate('Y-m-d H:i:s'),gmdate('Y-m-d H:i:s',time()+86400)),null,'invalid claim rejected');
+
 expect($wpdb->rows['fixture_surfside_kids_print_intents'][0]['label_count'],3,'two children and one guardian label');
 expect(surfside_kids_web_phone_candidates($phone),array($state['family']),'next visit finds registered family');
 unset($fixture_home_origin);

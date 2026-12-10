@@ -112,7 +112,7 @@ function surfside_kids_web_selection_submit($cookie,$raw,$origin,$fetch_site,$no
         $status=(int)($data['status'] ?? 503);
         return array('status'=>in_array($status,array(400,403,409,503),true)?$status:503);
     }
-    return array('status'=>200,'completed'=>true,'new_count'=>$receipt['new_count']);
+    return array('status'=>200,'completed'=>true,'new_count'=>$receipt['new_count'],'guardian_claim'=>$receipt['guardian_claim'] ?? null);
 }
 
 function surfside_kids_web_selection_form($options,$cookie) {
