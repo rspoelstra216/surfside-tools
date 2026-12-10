@@ -574,7 +574,7 @@ function surfside_tools_staff_site_information_shortcode($attributes = array()) 
                 <h2>Weekly Service Schedule</h2>
                 <p>Add every recurring weekly service here. Use Calendar Manager for one-time special services and individual service exceptions.
                     <?php if (surfside_tools_staff_has_permission('calendar')) : ?>
-                        <a href="<?php echo esc_url(surfside_tools_staff_page_url('calendar') . '#surfside-calendar-service-exceptions'); ?>">Manage Service Exceptions</a>
+                        <a href="<?php echo esc_url(surfside_tools_calendar_workspace_url('services')); ?>">Manage Service Exceptions</a>
                     <?php endif; ?>
                 </p>
                 <fieldset class="surfside-information-services" data-surfside-services>

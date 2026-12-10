@@ -1,6 +1,6 @@
 <?php
 /**
- * Calendar workspace: Events, Calendar Defaults and Saved Places.
+ * Calendar workspace: Events, Service Exceptions, Calendar Defaults and Saved Places.
  *
  * Uses the established /dashboard/calendar/ staff route; no new WordPress
  * pages, options or location records are created by this interface.
@@ -10,18 +10,19 @@ if (!defined('ABSPATH')) { exit; }
 function surfside_tools_calendar_workspace_view() {
     $view = isset($_GET['view']) && is_string($_GET['view'])
         ? sanitize_key(wp_unslash($_GET['view'])) : 'events';
-    return in_array($view, array('defaults', 'places'), true) ? $view : 'events';
+    return in_array($view, array('services', 'defaults', 'places'), true) ? $view : 'events';
 }
 
 function surfside_tools_calendar_workspace_url($view = 'events') {
     $base = surfside_tools_staff_page_url('calendar');
-    return in_array($view, array('defaults', 'places'), true)
+    return in_array($view, array('services', 'defaults', 'places'), true)
         ? add_query_arg('view', $view, $base) : $base;
 }
 
 function surfside_tools_calendar_workspace_tabs() {
     $active = surfside_tools_calendar_workspace_view();
     $tabs = array('events' => 'Manage Events');
+    if (function_exists('surfside_tools_calendar_can_manage_service_exceptions') && surfside_tools_calendar_can_manage_service_exceptions()) $tabs['services'] = 'Service Exceptions';
     if (function_exists('surfside_tools_staff_has_permission') ? surfside_tools_staff_has_permission('calendar_defaults') : current_user_can('manage_options')) $tabs['defaults'] = 'Calendar Defaults';
     if (function_exists('surfside_tools_staff_has_permission') ? surfside_tools_staff_has_permission('saved_places') : current_user_can('manage_options')) $tabs['places'] = 'Saved Places';
     ob_start(); ?>
@@ -33,6 +34,19 @@ function surfside_tools_calendar_workspace_tabs() {
       <?php endforeach; ?>
     </nav>
     <?php return ob_get_clean();
+}
+
+/** Render only the service exception workflow, not the full event editor. */
+function surfside_tools_calendar_service_exceptions_panel() {
+    if (!is_user_logged_in() || !current_user_can('upload_files') || !surfside_tools_calendar_can_manage_service_exceptions()) {
+        return '<p>You do not have permission to manage service exceptions.</p>';
+    }
+    surfside_tools_calendar_enqueue_styles();
+    $notice = '';
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array($_POST['surfside_calendar_action'] ?? '', array('skip_service', 'restore_service'), true)) {
+        $notice = surfside_tools_calendar_handle_submission();
+    }
+    return '<div class="surfside-calendar-manager">' . $notice . surfside_tools_calendar_render_service_exceptions() . '</div>';
 }
 
 /**

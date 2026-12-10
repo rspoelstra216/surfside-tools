@@ -259,16 +259,17 @@ function surfside_tools_staff_calendar_shortcode() {
 
     $view = function_exists('surfside_tools_calendar_workspace_view')
         ? surfside_tools_calendar_workspace_view() : 'events';
-    if ($view === 'events' && function_exists('surfside_tools_staff_has_permission')
+    if (in_array($view, array('events', 'services'), true) && function_exists('surfside_tools_staff_has_permission')
         && !surfside_tools_staff_has_permission('calendar')) {
         return '<div class="surfside-staff-shell"><p>You do not have permission to manage calendar events.</p></div>';
     }
-    if ($view !== 'events' && !(function_exists('surfside_tools_staff_has_permission') ? surfside_tools_staff_has_permission($view === 'defaults' ? 'calendar_defaults' : 'saved_places') : current_user_can('manage_options'))) {
+    if (in_array($view, array('defaults', 'places'), true) && !(function_exists('surfside_tools_staff_has_permission') ? surfside_tools_staff_has_permission($view === 'defaults' ? 'calendar_defaults' : 'saved_places') : current_user_can('manage_options'))) {
         return '<div class="surfside-staff-shell"><p>You do not have permission to manage calendar settings.</p></div>';
     }
-    $titles = array('events' => 'Manage Events', 'defaults' => 'Calendar Defaults', 'places' => 'Saved Places');
+    $titles = array('events' => 'Manage Events', 'services' => 'Service Exceptions', 'defaults' => 'Calendar Defaults', 'places' => 'Saved Places');
     $descriptions = array(
         'events' => 'Add and edit upcoming church events from a focused staff page.',
+        'services' => 'Manage individual worship service schedule adjustments.',
         'defaults' => 'Set how the calendar presents the week and suggests event duration.',
         'places' => 'Review and manage locations available to calendar and weekly update tools.',
     );
@@ -283,7 +284,9 @@ function surfside_tools_staff_calendar_shortcode() {
             <p class="surfside-staff-muted"><?php echo esc_html($descriptions[$view]); ?></p>
         </section>
         <?php if (function_exists('surfside_tools_calendar_workspace_tabs')) echo surfside_tools_calendar_workspace_tabs(); ?>
-        <?php if ($view === 'defaults') : ?>
+        <?php if ($view === 'services') : ?>
+            <?php echo surfside_tools_calendar_service_exceptions_panel(); ?>
+        <?php elseif ($view === 'defaults') : ?>
             <?php echo surfside_tools_calendar_defaults_panel(); ?>
         <?php elseif ($view === 'places') : ?>
             <?php echo surfside_tools_calendar_places_panel(); ?>

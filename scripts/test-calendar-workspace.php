@@ -55,6 +55,7 @@ function surfside_tools_restore_calendar_place_name($name) {
     $GLOBALS['places_action']='restore:'.$name;
     return 'Place restored.';
 }
+function surfside_tools_calendar_can_manage_service_exceptions() { return $GLOBALS['admin'] || !empty($GLOBALS['calendar_permission']); }
 function is_wp_error($result) { return $result instanceof Exception; }
 
 require dirname(__DIR__).'/includes/frontend-settings.php';
@@ -64,7 +65,7 @@ check(isset($GLOBALS['shortcodes']['surfside_staff_settings']), 'Legacy Integrat
 check(surfside_tools_calendar_workspace_view()==='events', 'Manage Events remains default');
 check(surfside_tools_calendar_workspace_url()==='https://surfsidefellowship.org/dashboard/calendar/',
     'Existing Calendar URL unchanged');
-foreach (array('defaults','places') as $view) {
+foreach (array('services','defaults','places') as $view) {
     $_GET['view']=$view;
     check(surfside_tools_calendar_workspace_view()===$view,'Calendar view is '.$view);
     check(str_contains(surfside_tools_calendar_workspace_url($view),'?view='.$view),'Deep link exists for '.$view);
@@ -76,10 +77,14 @@ check(surfside_tools_calendar_workspace_view()==='events', 'Unknown view cannot 
 unset($_GET['view']);
 
 $tabs=surfside_tools_calendar_workspace_tabs();
-check(str_contains($tabs,'Calendar Defaults') && str_contains($tabs,'Saved Places'),
+check(str_contains($tabs,'Service Exceptions') && str_contains($tabs,'Calendar Defaults') && str_contains($tabs,'Saved Places'),
     'Admin can open every Calendar tab');
 $GLOBALS['admin']=false;
+$GLOBALS['calendar_permission']=true;
 $staff=surfside_tools_calendar_workspace_tabs();
+check(str_contains($staff,'Service Exceptions'), 'Calendar staff see the service exceptions tab');
+$GLOBALS['calendar_permission']=false;
+check(!str_contains(surfside_tools_calendar_workspace_tabs(),'Service Exceptions'), 'Service exception tab hidden without calendar access');
 check(!str_contains($staff,'Calendar Defaults') && !str_contains($staff,'Saved Places'),
     'Ordinary staff see events, not privileged preferences or location tools');
 check(str_contains(surfside_tools_calendar_defaults_panel(),'permission') &&
@@ -189,6 +194,7 @@ check(str_contains($frontend,"'#surfside-focus-calendar-defaults'") &&
     'Legacy Integrations hash bookmarks redirect to Calendar without duplicate editors');
 $staffCode=file_get_contents(dirname(__DIR__).'/includes/staff-dashboard.php');
 check(str_contains($staffCode,"surfside_tools_calendar_workspace_view()") &&
+    str_contains($staffCode,"surfside_tools_calendar_service_exceptions_panel()") &&
     str_contains($staffCode,"surfside_tools_calendar_defaults_panel()") &&
     str_contains($staffCode,"surfside_tools_calendar_places_panel()") &&
     str_contains($staffCode,"do_shortcode('[surfside_tools_calendar_manager]')"),

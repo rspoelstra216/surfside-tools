@@ -692,9 +692,6 @@ function surfside_tools_calendar_manager_shortcode() {
                     <?php echo $event_search !== '' ? ' matching event' : ' active event'; ?><?php echo $managed_events['total'] === 1 ? '' : 's'; ?>
                 </span>
                 <nav class="surfside-calendar-section-jumps" aria-label="Calendar event actions">
-                    <?php if (surfside_tools_calendar_can_manage_service_exceptions()) : ?>
-                        <a href="#surfside-calendar-service-exceptions">Service exceptions</a>
-                    <?php endif; ?>
                     <a href="#surfside-calendar-event-list">Browse events</a>
                     <a class="surfside-calendar-new-event-link" href="<?php echo esc_url(remove_query_arg(array('edit_event', 'event_page')) . '#surfside-calendar-event-editor'); ?>">
                         <?php echo $editing ? 'Add another event' : 'Add an event'; ?>
@@ -702,8 +699,6 @@ function surfside_tools_calendar_manager_shortcode() {
                 </nav>
             </div>
         </div>
-
-        <?php echo surfside_tools_calendar_render_service_exceptions(); ?>
 
         <div class="surfside-calendar-layout<?php echo $editing ? ' is-editing' : ''; ?>">
             <section id="surfside-calendar-event-editor" class="surfside-calendar-panel surfside-calendar-panel-editor" aria-labelledby="surfside-calendar-editor-title">
