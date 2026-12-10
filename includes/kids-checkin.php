@@ -5,7 +5,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-const SURFSIDE_KIDS_SCHEMA_VERSION = 18;
+const SURFSIDE_KIDS_SCHEMA_VERSION = 19;
 const SURFSIDE_KIDS_SCHEMA_OPTION = 'surfside_kids_schema_version';
 const SURFSIDE_KIDS_ENABLED_OPTION = 'surfside_kids_enabled';
 
@@ -145,6 +145,8 @@ function surfside_kids_schema_sql() {
             requires_guardian_pickup tinyint(1) unsigned NOT NULL,
             state varchar(24) NOT NULL,
             checked_in_at datetime NOT NULL,
+            arrived_at datetime DEFAULT NULL,
+            arrived_by_user_id bigint(20) unsigned DEFAULT NULL,
             PRIMARY KEY  (session_id,child_id),
             KEY family_session (family_id,session_id),
             KEY session_group (session_id,group_id)
@@ -250,7 +252,7 @@ function surfside_kids_verify_schema(&$failure=null) {
         'printers' => array('id','slug','name','location','profile','enabled'),
         'sessions' => array('id','occurrence_key','name','starts_at','opens_at','closes_at','group_ids','state','revision','created_by_user_id','updated_by_user_id','created_at','updated_at'),
         'session_claims' => array('session_id','family_id','security_code','is_test','created_at'),
-        'attendance' => array('session_id','child_id','family_id','group_id','guardian_id','actor_firebase_hash','station_id','guardian_tag_requested','is_test','requires_label','requires_guardian_pickup','state','checked_in_at'),
+        'attendance' => array('session_id','child_id','family_id','group_id','guardian_id','actor_firebase_hash','station_id','guardian_tag_requested','is_test','requires_label','requires_guardian_pickup','state','checked_in_at','arrived_at','arrived_by_user_id'),
         'print_intents' => array('id','session_id','family_id','station_id','printer_id','printer_slug','profile','child_ids','guardian_tag','label_count','state','created_at'),
         'print_jobs' => array('job_id','printer_id','printer_slug','profile','kind','label_count','state','dispatch_eligible','active_printer_id','created_at','updated_at','reason','claim_id','claim_generation','live_evidence'),
     ), surfside_kids_family_schema_columns());
@@ -347,6 +349,10 @@ function surfside_kids_handle_foundation_action() {
     $action = $_POST['surfside_kids_action'];
     if (!is_string($action)) wp_die('Invalid action.', '', array('response'=>400));
     $action = wp_unslash($action);
+    if ($action==='confirm_arrival') {
+        surfside_kids_roster_handle_arrival();
+        exit;
+    }
     if (in_array($action,array('station_pair','station_revoke'),true)) {
         $result=surfside_kids_handle_station_credential($action);
         wp_safe_redirect(add_query_arg('kids_result',$result,surfside_kids_dashboard_url('settings')).'#surfside-kids-equipment',303);
