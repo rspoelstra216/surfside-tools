@@ -108,9 +108,17 @@ function surfside_kids_email_link_request($claims) {
     if (!set_transient($key,1,60)) return surfside_kids_parent_error('failed',503);
     $issued=surfside_kids_email_link_issue($claims);
     if ($issued) {
-        wp_mail($issued['email'],'Surfside Kids family linking code',
-            "You requested to link your existing Surfside Kids family to My Surfside.\n\nCopy this code into My Family in the Surfside app:\n\n".$issued['code'].
-            "\n\nThis code expires in 15 minutes. Do not share it. If you did not request it, ignore this message or contact Surfside Kids.");
+        // Brand this message without altering the configured sender address or
+        // other WordPress mail. Keep the filter scoped to this delivery.
+        $sender_name=static function($name){return 'Surfside';};
+        add_filter('wp_mail_from_name',$sender_name,PHP_INT_MAX);
+        try {
+            wp_mail($issued['email'],'Surfside Kids family linking code',
+                "You requested to link your existing Surfside Kids family to My Surfside.\n\nCopy this code into My Family in the Surfside app:\n\n".$issued['code'].
+                "\n\nThis code expires in 15 minutes. Do not share it. If you did not request it, ignore this message or contact Surfside Kids.");
+        } finally {
+            remove_filter('wp_mail_from_name',$sender_name,PHP_INT_MAX);
+        }
     }
     // Do not reveal whether a matching family, blocked guardian, or email delivery exists.
     return array('status'=>'requested');
