@@ -361,6 +361,101 @@ function surfside_tools_calendar_format_time_range($event) {
     return 'Time not set';
 }
 
+/** Calendar staff may change individual dates, but not the permanent schedule. */
+function surfside_tools_calendar_can_manage_service_exceptions() {
+    return function_exists('surfside_tools_staff_has_permission')
+        && surfside_tools_staff_has_permission('calendar')
+        && function_exists('surfside_tools_get_site_information');
+}
+
+function surfside_tools_calendar_service_exception_notice($message, $error = false) {
+    return '<div class="surfside-calendar-notice surfside-calendar-' . ($error ? 'error' : 'success') . '" role="status">' . esc_html($message) . '</div>';
+}
+
+/** Called only after the calendar submission nonce and login checks. */
+function surfside_tools_calendar_handle_service_exception($restore) {
+    if (!surfside_tools_calendar_can_manage_service_exceptions()) {
+        return surfside_tools_calendar_service_exception_notice('You do not have permission to manage service exceptions.', true);
+    }
+    $key = isset($_POST['exception_service']) && is_string($_POST['exception_service']) ? sanitize_key(wp_unslash($_POST['exception_service'])) : '';
+    $date = isset($_POST['exception_date']) && is_string($_POST['exception_date']) ? sanitize_text_field(wp_unslash($_POST['exception_date'])) : '';
+    $information = surfside_tools_get_site_information();
+    foreach ($information['services'] as &$service) {
+        if ($service['key'] !== $key) {
+            continue;
+        }
+        if (!surfside_tools_service_exception_dates(array($date), $service['weekday'])) {
+            return surfside_tools_calendar_service_exception_notice('Choose a date matching the selected service day.', true);
+        }
+        $dates = (array) ($service['canceled_dates'] ?? array());
+        if ($restore) {
+            $dates = array_values(array_diff($dates, array($date)));
+        } else {
+            $dates[] = $date;
+        }
+        $service['canceled_dates'] = surfside_tools_service_exception_dates($dates, $service['weekday']);
+        unset($service);
+        surfside_tools_update_site_information($information);
+        return surfside_tools_calendar_service_exception_notice($restore ? 'Service restored.' : 'Service skipped for the selected date.');
+    }
+    unset($service);
+    return surfside_tools_calendar_service_exception_notice('Choose a saved weekly service.', true);
+}
+
+function surfside_tools_calendar_render_service_exceptions() {
+    if (!surfside_tools_calendar_can_manage_service_exceptions()) {
+        return '';
+    }
+    $services = surfside_tools_site_information_services();
+    $exceptions = array();
+    foreach ($services as $service) {
+        foreach (surfside_tools_service_upcoming_cancellations($service) as $date) {
+            $exceptions[] = array('service' => $service, 'date' => $date);
+        }
+    }
+    usort($exceptions, static function ($a, $b) {
+        return strcmp($a['date'], $b['date']);
+    });
+    ob_start(); ?>
+    <section id="surfside-calendar-service-exceptions" class="surfside-calendar-panel surfside-calendar-service-exceptions" aria-labelledby="surfside-calendar-service-exceptions-title">
+        <div class="surfside-calendar-panel-heading">
+            <h2 id="surfside-calendar-service-exceptions-title">Service Exceptions</h2>
+            <p>Skip individual worship services without changing the regular weekly schedule.</p>
+        </div>
+        <form method="post" class="surfside-calendar-skip-form">
+            <?php wp_nonce_field('surfside_calendar_manager', 'surfside_calendar_nonce'); ?>
+            <input type="hidden" name="surfside_calendar_action" value="skip_service">
+            <label>Service
+                <select name="exception_service" required>
+                    <?php foreach ($services as $service) : ?>
+                        <option value="<?php echo esc_attr($service['key']); ?>"><?php echo esc_html($service['label'] . ' · ' . $service['day'] . ' · ' . $service['time']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Date to skip <input type="date" name="exception_date" required></label>
+            <button type="submit">Skip service</button>
+        </form>
+        <?php if ($exceptions) : ?>
+            <strong class="surfside-calendar-skipped-heading">Upcoming skipped services</strong>
+            <div class="surfside-calendar-skipped-list">
+                <?php foreach ($exceptions as $exception) : ?>
+                    <form method="post">
+                        <?php wp_nonce_field('surfside_calendar_manager', 'surfside_calendar_nonce'); ?>
+                        <input type="hidden" name="surfside_calendar_action" value="restore_service">
+                        <input type="hidden" name="exception_service" value="<?php echo esc_attr($exception['service']['key']); ?>">
+                        <input type="hidden" name="exception_date" value="<?php echo esc_attr($exception['date']); ?>">
+                        <span><?php echo esc_html($exception['service']['label'] . ' · ' . surfside_tools_calendar_format_date($exception['date'])); ?></span>
+                        <button type="submit">Restore</button>
+                    </form>
+                <?php endforeach; ?>
+            </div>
+        <?php else : ?>
+            <p>No upcoming service exceptions.</p>
+        <?php endif; ?>
+    </section>
+    <?php return ob_get_clean();
+}
+
 function surfside_tools_calendar_handle_submission() {
     if (!is_user_logged_in() || !current_user_can('upload_files')) {
         return '';
@@ -374,6 +469,10 @@ function surfside_tools_calendar_handle_submission() {
 
     if (!isset($_POST['surfside_calendar_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['surfside_calendar_nonce'])), 'surfside_calendar_manager')) {
         return '<div class="surfside-calendar-notice surfside-calendar-error">Security check failed. Please refresh and try again.</div>';
+    }
+
+    if ($action === 'skip_service' || $action === 'restore_service') {
+        return surfside_tools_calendar_handle_service_exception($action === 'restore_service');
     }
 
     if ($action === 'save_location') {
@@ -593,6 +692,9 @@ function surfside_tools_calendar_manager_shortcode() {
                     <?php echo $event_search !== '' ? ' matching event' : ' active event'; ?><?php echo $managed_events['total'] === 1 ? '' : 's'; ?>
                 </span>
                 <nav class="surfside-calendar-section-jumps" aria-label="Calendar event actions">
+                    <?php if (surfside_tools_calendar_can_manage_service_exceptions()) : ?>
+                        <a href="#surfside-calendar-service-exceptions">Service exceptions</a>
+                    <?php endif; ?>
                     <a href="#surfside-calendar-event-list">Browse events</a>
                     <a class="surfside-calendar-new-event-link" href="<?php echo esc_url(remove_query_arg(array('edit_event', 'event_page')) . '#surfside-calendar-event-editor'); ?>">
                         <?php echo $editing ? 'Add another event' : 'Add an event'; ?>
@@ -600,6 +702,8 @@ function surfside_tools_calendar_manager_shortcode() {
                 </nav>
             </div>
         </div>
+
+        <?php echo surfside_tools_calendar_render_service_exceptions(); ?>
 
         <div class="surfside-calendar-layout<?php echo $editing ? ' is-editing' : ''; ?>">
             <section id="surfside-calendar-event-editor" class="surfside-calendar-panel surfside-calendar-panel-editor" aria-labelledby="surfside-calendar-editor-title">
@@ -1381,6 +1485,10 @@ function surfside_tools_calendar_enqueue_styles() {
         .surfside-calendar-event p { margin:4px 0; color:#34425e; }
         .surfside-calendar-event-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:start; }
         .surfside-calendar-skipped { margin-top:18px; padding:16px; border:1px solid rgba(7,27,58,.12); border-radius:14px; background:#f8fafc; }
+        .surfside-calendar-service-exceptions { margin-bottom:22px; scroll-margin-top:24px; }
+        .surfside-calendar-service-exceptions .surfside-calendar-skip-form select { display:block; width:100%; min-height:42px; border:1px solid rgba(7,27,58,.2); border-radius:9px; padding:8px 10px; font:inherit; background:#fff; }
+        .surfside-calendar-service-exceptions .surfside-calendar-skip-form input { display:block; }
+        .surfside-calendar-service-exceptions .surfside-calendar-skipped-list form { background:#f8fafc; }
         .surfside-calendar-skipped>strong { color:#071b3a; }
         .surfside-calendar-skipped>p { margin:4px 0 12px; color:#60708a; font-size:.9rem; }
         .surfside-calendar-skip-form { display:flex; align-items:end; gap:10px; margin:12px 0; }

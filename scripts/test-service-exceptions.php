@@ -28,9 +28,12 @@ function sanitize_key($v) { return strtolower(preg_replace('/[^a-zA-Z0-9_-]/', '
 function esc_url_raw($v) { return (string)$v; }
 function wp_json_encode($v) { return json_encode($v); }
 function wp_unslash($v) { return $v; }
-function wp_verify_nonce($token, $action) { return $token === 'good' && $action === 'surfside_information_update'; }
-function current_user_can($capability) { return $capability === 'manage_options'; }
-function surfside_tools_staff_has_permission($key) { return in_array($key, array('information','website_navigation'), true); }
+function wp_verify_nonce($token, $action) { return $token === 'good' && in_array($action, array('surfside_information_update','surfside_calendar_manager'), true); }
+function is_user_logged_in() { return true; }
+function current_user_can($capability) { return in_array($capability, array('manage_options','upload_files'), true); }
+$GLOBALS['calendar_permission'] = true;
+function surfside_tools_staff_has_permission($key) { return $key === 'calendar' && $GLOBALS['calendar_permission']; }
+function wp_nonce_field($action, $name) { echo '<input type="hidden" name="' . esc_attr($name) . '" value="good">'; }
 function esc_attr($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 function esc_html($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 function esc_textarea($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
@@ -69,16 +72,26 @@ $event['date'] = '2026-12-26';
 check(count(surfside_tools_calendar_event_occurrences($event,'2026-12-26','2026-12-26')) === 1, 'One-time services are preserved');
 
 $_SERVER['REQUEST_METHOD'] = 'POST';
-$_POST = array('surfside_information_action'=>'save','surfside_information_nonce'=>'good','surfside_information_section'=>'information','restore_service_exception'=>'saturday|2026-12-26');
-check(str_contains(surfside_tools_site_information_manager_handle_post(), 'Service restored'), 'Staff can restore an occurrence');
+$_POST = array('surfside_calendar_action'=>'restore_service','surfside_calendar_nonce'=>'good','exception_service'=>'saturday','exception_date'=>'2026-12-26');
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Service restored'), 'Calendar-only staff can restore an occurrence');
 check(isset(surfside_tools_site_information_service_schedule('2026-12-26')[6]), 'Restored service is available');
-unset($_POST['restore_service_exception']);
-$_POST['add_service_exception']='1';
-$_POST['exception_service']='saturday';
+$_POST['surfside_calendar_action']='skip_service';
 $_POST['exception_date']='2026-12-27';
-check(str_contains(surfside_tools_site_information_manager_handle_post(), 'Choose a date'), 'Wrong weekday is rejected');
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Choose a date'), 'Wrong weekday is rejected');
 $_POST['exception_date']='2026-12-26';
-check(str_contains(surfside_tools_site_information_manager_handle_post(), 'Service canceled'), 'Staff can cancel a service');
+$_POST['surfside_calendar_nonce']='bad';
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Security check failed'), 'Bad nonce rejected');
+$_POST['surfside_calendar_nonce']='good';
+$GLOBALS['calendar_permission']=false;
+check(str_contains(surfside_tools_calendar_handle_submission(), 'do not have permission'), 'Calendar permission required');
+check(isset(surfside_tools_site_information_service_schedule('2026-12-26')[6]), 'Rejected changes do not mutate schedule');
+check(surfside_tools_calendar_render_service_exceptions() === '', 'Controls hidden without calendar permission');
+$GLOBALS['calendar_permission']=true;
+check(str_contains(surfside_tools_calendar_handle_submission(), 'Service skipped'), 'Calendar staff can skip a service');
+$panel = surfside_tools_calendar_render_service_exceptions();
+check(str_contains($panel, 'Service Exceptions') && str_contains($panel, 'December 26, 2026') && str_contains($panel, 'January 2, 2027'), 'Calendar panel displays saved exceptions');
+$informationSource = file_get_contents(dirname(__DIR__) . '/includes/site-information-manager.php');
+check(str_contains($informationSource, 'Manage Service Exceptions') && !str_contains($informationSource, 'name="add_service_exception"'), 'Information links to calendar rather than duplicating editor');
 $api=surfside_tools_mobile_api_app();
 check($api['services'][0]['canceled_dates'] === array('2026-12-26','2027-01-02'), 'Public API includes canceled dates');
 require dirname(__DIR__) . '/includes/weekend-services.php';
