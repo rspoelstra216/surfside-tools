@@ -214,6 +214,7 @@ function surfside_kids_web_entry_document() {
     }
     $show_returning=$context && (($next && ($lookup['next'] ?? '')==='returning') || ($returning && in_array($returning['status'],array(200,400),true)));
     $show_selection=$context && (isset($returning['options']) || isset($selection['options']) || isset($guest['options']));
+    $guardian_claim=(!$kiosk && $context && !empty($selection['completed'])) ? ($selection['guardian_claim'] ?? null) : null;
     $heading='Get started';
     if (!$context) $heading='Check-in unavailable';
     elseif (!empty($selection['completed'])) $heading='Check-in complete';
@@ -238,6 +239,10 @@ function surfside_kids_web_entry_document() {
     <link rel="stylesheet" href="<?php echo esc_url($css); ?>">
     <?php if ($kiosk): ?><script defer src="<?php echo esc_url($kiosk_script); ?>"></script><?php endif; ?>
     <?php if ($show_guest): ?><script defer src="<?php echo esc_url($guest_script); ?>"></script><?php endif; ?>
+    <?php if ($guardian_claim): ?>
+        <script defer src="<?php echo esc_url(plugins_url('assets/js/vendor/qrcode-generator.js',dirname(__DIR__).'/surfside-tools.php')); ?>"></script>
+        <script defer src="<?php echo esc_url(add_query_arg('v',substr(hash_file('sha256',dirname(__DIR__).'/assets/js/kids-guardian-claim.js'),0,16),plugins_url('assets/js/kids-guardian-claim.js',dirname(__DIR__).'/surfside-tools.php'))); ?>"></script>
+    <?php endif; ?>
 </head>
 <body class="kids-web-checkin<?php echo $kiosk?' kids-web-kiosk':''; ?>"<?php if ($kiosk): ?> data-reset-url="<?php echo esc_url($reset_url); ?>" data-complete="<?php echo !empty($selection['completed'])?'1':'0'; ?>" data-session-seconds="<?php echo $context?max(0,$context['expires_at']-time()):0; ?>"<?php endif; ?>>
 <main>
@@ -252,6 +257,16 @@ function surfside_kids_web_entry_document() {
             <?php endif; ?>
             <?php if (!empty($selection['completed'])) : ?>
                 <?php if (!$kiosk): ?>
+                    <?php if ($guardian_claim): ?>
+                        <section class="kids-guardian-claim" aria-labelledby="kids-claim-title">
+                            <h3 id="kids-claim-title">Guardian claim tag</h3>
+                            <p><?php echo esc_html($guardian_claim['session_name']); ?></p>
+                            <p class="kids-claim-code"><?php echo esc_html($guardian_claim['security_code']); ?></p>
+                            <div class="kids-claim-qr" data-claim-qr="<?php echo esc_attr($guardian_claim['qr_token']); ?>" role="img" aria-label="Guardian claim QR"></div>
+                            <p>Keep this tag private. Show the code to a Kids volunteer at pickup. QR checkout is not active in this preview; staff must verify pickup authorization.</p>
+                            <p>Keep your printed tag as a backup. This browser receipt is not a persistent account.</p>
+                        </section>
+                    <?php endif; ?>
                     <section class="kids-account-invitation" aria-labelledby="kids-account-title">
                         <h3 id="kids-account-title">Make next time even easier</h3>
                         <p>Create a free My Surfside account and link your existing family for faster check-in directly from the Surfside app.</p>
