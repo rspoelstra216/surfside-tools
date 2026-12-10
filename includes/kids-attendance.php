@@ -191,7 +191,26 @@ function surfside_kids_attendance_transaction($hash,$session_id,$raw,$station_to
             $saved=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$t['attendance']} WHERE session_id=%s AND child_id=%s",$session_id,$child),ARRAY_A);
             if ($wpdb->last_error || !surfside_kids_family_values_match($saved,$row)) return surfside_kids_parent_error('failed',503);
         }
-        return array('session_id'=>$session_id,'security_code'=>$claim['security_code'],'children'=>array_keys($selected),'new_count'=>count($new));
+        $tag=null;
+        // Return a personal-phone receipt only for an actual outstanding pickup
+        // check-in by this guardian. Never expose a sibling's code via youth-only
+        // attendance, a different collecting guardian, or the shared kiosk.
+        if ($web && str_starts_with($web_cookie,'v1.')) {
+            $restricted=false;
+            foreach ($safety['events']['restriction'] ?? array() as $subjects) {
+                if (in_array($subjects[$guardian]['state'] ?? '',array('active','removal_requested'),true)) $restricted=true;
+            }
+            if (!$restricted) foreach ($expected as $row) {
+                if ($row['guardian_id']!==$guardian || (int)$row['requires_guardian_pickup']!==1 ||
+                    $row['state']!=='checked_in' || empty($row['station_id'])) continue;
+                $checked=strtotime($row['checked_in_at'].' UTC');
+                if ($checked===false || $checked+86400<=time()) continue;
+                $tag=surfside_kids_guardian_claim_tag($family,$session_id,$claim['security_code'],$session['name'] ?? '',
+                    $session['starts_at'] ?? '',gmdate('Y-m-d H:i:s',$checked+86400));
+                if ($tag) break;
+            }
+        }
+        return array('session_id'=>$session_id,'security_code'=>$claim['security_code'],'children'=>array_keys($selected),'new_count'=>count($new),'guardian_claim'=>$tag);
     } finally {
         if ($transaction) $wpdb->query('ROLLBACK');
         $wpdb->query('SET @surfside_kids_registration = NULL');
