@@ -85,6 +85,8 @@ $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 16;
 expect(surfside_kids_operational(), false, 'schema v16 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = 17;
 expect(surfside_kids_operational(), false, 'schema v17 requires explicit upgrade');
+$options[SURFSIDE_KIDS_SCHEMA_OPTION] = 18;
+expect(surfside_kids_operational(), false, 'schema v18 requires explicit upgrade');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = SURFSIDE_KIDS_SCHEMA_VERSION + 1;
 expect(surfside_kids_operational(), false, 'unknown schema fails closed');
 $options[SURFSIDE_KIDS_SCHEMA_OPTION] = SURFSIDE_KIDS_SCHEMA_VERSION;
@@ -1055,7 +1057,7 @@ class KidsFamilySchemaFixture {
     public function get_var($query) { return $this->bad_engine ? 'MyISAM' : 'InnoDB'; }
 }
 $wpdb=new KidsFamilySchemaFixture();
-expect(surfside_kids_verify_schema(),true,'v18 verification accepts complete transactional schema');
+expect(surfside_kids_verify_schema(),true,'v19 verification accepts complete transactional schema');
 $wpdb->bad_key=true;
 expect(surfside_kids_verify_schema(),false,'missing composite key fails upgrade');
 $wpdb->bad_key=false;
@@ -1093,7 +1095,7 @@ expect(surfside_kids_verify_schema($failure),false,'legacy group engine fails ve
 expect($failure,'engine_required:groups','diagnostic identifies group storage engine');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'explicit upgrade converts legacy configuration');
 expect($wpdb->alters,array('ALTER TABLE '.$tables['groups'].' ENGINE=InnoDB','ALTER TABLE '.$tables['stations'].' ENGINE=InnoDB','ALTER TABLE '.$tables['printers'].' ENGINE=InnoDB','ALTER TABLE '.$tables['print_jobs'].' ENGINE=InnoDB'),'only permitted plugin tables converted');
-expect(surfside_kids_verify_schema($failure),true,'v18 verified after conversion');
+expect(surfside_kids_verify_schema($failure),true,'v19 verified after conversion');
 expect($failure,null,'verification clears previous diagnostic');
 expect(surfside_kids_upgrade_configuration_engines($failure),true,'retry is safe');
 expect(count($wpdb->alters),4,'no redundant engine conversions');
@@ -3390,6 +3392,22 @@ class KidsRosterFixture {
     public $sessions=array();
     public $rows=array();
     public $calls=0;
+    public $writes=0;
+    public $arrival=null;
+    public $fail_write=false;
+    public function suppress_errors($value) { return false; }
+    public function query($query) {
+        $this->writes++;
+        expect(str_contains($query[0],"a.state='checked_in' AND a.arrived_at IS NULL AND a.arrived_by_user_id IS NULL"),true,'first arrival wins, outstanding only');
+        expect(str_contains($query[0],"f.is_test=1"),true,'arrival only synthetic family');
+        expect(str_contains($query[0],"a.group_id=%d AND a.is_test=1"),true,'class and test scoped arrival');
+        expect(str_contains($query[0],"other.family_id<>a.family_id"),true,'arrival exclusive membership');
+        expect(str_contains($query[0],"SET a.arrived_at=%s,a.arrived_by_user_id=%d"),true,'arrival only changes time and actor');
+        if ($this->fail_write) return false;
+        if ($this->arrival!==null || $query[1][4]!==1) return 0;
+        $this->arrival=$query[1];
+        return 1;
+    }
     public function prepare($query,...$args) { return array($query,$args); }
     public function get_results($query,$mode) {
         $this->calls++;
@@ -3426,6 +3444,27 @@ $wpdb->rows=array($row,array_replace($row,array('group_id'=>3,'verified_child'=>
     array_replace($row,array('verified_child'=>null,'first_name'=>'Private','preferred_name'=>'','allergies'=>'Private','medical_notes'=>'Private')));
 $roster=surfside_kids_roster_read($sid,$now);
 expect($roster['total'],3,'counts each outstanding attendance row');
+expect($roster['arrived'],0,'check-in does not imply classroom arrival');
+expect($roster['waiting'],3,'all initially waiting');
+expect($roster['classes'][1]['children'][1]['arrival_available'],false,'invalid child cannot be marked arrived');
+$family_actor=123;
+expect(surfside_kids_roster_confirm_arrival($sid,$row['verified_child'],'3',$now),'unchanged','wrong class cannot be confirmed');
+$wpdb->fail_write=true;
+expect(surfside_kids_roster_confirm_arrival($sid,$row['verified_child'],'1',$now),'failed','write failure reported');
+$wpdb->fail_write=false;
+expect(surfside_kids_roster_confirm_arrival($sid,$row['verified_child'],'1',$now),'arrived','volunteer confirms arrival');
+expect($wpdb->arrival[0],gmdate('Y-m-d H:i:s',$now),'arrival timestamp retained');
+expect($wpdb->arrival[1],123,'authenticated actor retained');
+$family_actor=124;
+expect(surfside_kids_roster_confirm_arrival($sid,$row['verified_child'],'1',$now+1),'unchanged','duplicate does not overwrite first actor or time');
+expect($wpdb->arrival[1],123,'first actor preserved');
+$wpdb->rows[0]['arrived_at']=$wpdb->arrival[0];
+$wpdb->rows[0]['arrived_by_user_id']=$wpdb->arrival[1];
+$roster=surfside_kids_roster_read($sid,$now);
+expect($roster['arrived'],1,'arrived count after confirmation');
+expect($roster['waiting'],2,'waiting count decreases');
+expect($roster['total'],3,'arrival does not alter check-in count');
+expect($roster['classes'][1]['children'][0]['arrival_available'],false,'arrived row has no action');
 expect(count($roster['classes'][1]['children']),2,'class-specific count');
 expect($roster['classes'][1]['children'][0]['name'],'Sam Child','preferred name used');
 expect($roster['classes'][1]['children'][0]['allergy']['text'],'Peanuts','full allergy text');
@@ -3436,6 +3475,9 @@ expect($roster['classes'][1]['children'][1]['medical_notes'],'','invalid members
 expect(is_array(surfside_kids_roster_read($other_session,$now)),true,'closed checkin service remains visible');
 expect(surfside_kids_roster_read(str_repeat('f',32),$now),null,'arbitrary session denied');
 $role='staff'; $before=$wpdb->calls;
+$writes=$wpdb->writes;
+expect(surfside_kids_roster_confirm_arrival($sid,$row['verified_child'],'1',$now),'denied','unauthorized arrival denied');
+expect($wpdb->writes,$writes,'unauthorized arrival never writes');
 expect(surfside_kids_roster_read($sid,$now),null,'unassigned staff denied before DB read');
 expect($wpdb->calls,$before,'unauthorized read never queried');
 $role='kids-volunteer'; $ssl=false;
@@ -3444,4 +3486,5 @@ $ssl=true; $logged_in=false;
 expect(surfside_kids_roster_read($sid,$now),null,'logged-out roster denied');
 $logged_in=true; $options[SURFSIDE_KIDS_ENABLED_OPTION]='0';
 expect(surfside_kids_roster_read($sid,$now),null,'disabled roster denied');
+expect(surfside_kids_roster_confirm_arrival($sid,$row['verified_child'],'1',$now),'denied','disabled arrival denied');
 echo "Volunteer attendance roster checks passed.\n";
