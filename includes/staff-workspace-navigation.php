@@ -59,7 +59,7 @@ function surfside_tools_workspace_category_shortcode($attributes = array()) {
         <p><?php echo esc_html($description); ?></p>
       </header>
       <ul class="surfside-workspace-category-grid" aria-label="<?php echo esc_attr($group['title']); ?> tools">
-        <?php foreach ($group['items'] as $item) : ?>
+        <?php foreach ($group['items'] as $item) : if (!empty($item['search_only'])) continue; ?>
           <li><a href="<?php echo esc_url($item['url']); ?>">
             <strong><?php echo esc_html($item['label']); ?></strong>
             <span aria-hidden="true">›</span>
@@ -71,7 +71,9 @@ function surfside_tools_workspace_category_shortcode($attributes = array()) {
 }
 add_shortcode('surfside_workspace_category', 'surfside_tools_workspace_category_shortcode');
 
-/** A single capability-filtered index powers desktop nav, mobile nav and search. */
+/** A single capability-filtered index powers desktop nav, mobile nav and search.
+ * Search-only integration aliases retain focused deep links without duplicating visible navigation.
+ */
 function surfside_tools_workspace_catalog() {
     $home = surfside_tools_staff_page_url('');
     $settings = surfside_tools_staff_page_url('settings');
@@ -123,11 +125,11 @@ function surfside_tools_workspace_catalog() {
         'settings' => array('title' => 'Settings & Access', 'items' => array(
             array('label' => 'Surfside Information', 'permission' => 'information', 'url' => surfside_tools_staff_page_url('surfside-information'), 'search' => 'church identity service times location social links'),
             array('label' => 'Integrations', 'url' => $settings, 'search' => 'connections configuration APIs', 'permission' => 'integrations_page'),
-            array('label' => 'Google Maps', 'url' => $settings . '#surfside-focus-google-maps', 'search' => 'places api key', 'permission' => 'google_maps'),
-            array('label' => 'YouTube Integration', 'url' => $settings . '#surfside-focus-youtube-sermon-archive', 'search' => 'data API full sync playlist key', 'permission' => 'youtube_integration'),
-            array('label' => 'YouVersion Integration', 'url' => $settings . '#surfside-focus-youversion', 'search' => 'Bible scripture passage API', 'permission' => 'youversion_integration'),
-            array('label' => 'Giving', 'url' => $settings . '#surfside-focus-giving', 'search' => 'tithes donations giving form', 'permission' => 'giving'),
-            array('label' => 'Cloudflare Turnstile', 'url' => $settings . '#surfside-focus-cloudflare-turnstile', 'search' => 'captcha spam protection', 'permission' => 'turnstile'),
+            array('label' => 'Google Maps', 'search_only' => true, 'url' => $settings . '#surfside-focus-google-maps', 'search' => 'places api key', 'permission' => 'google_maps'),
+            array('label' => 'YouTube Integration', 'search_only' => true, 'url' => $settings . '#surfside-focus-youtube-sermon-archive', 'search' => 'data API full sync playlist key', 'permission' => 'youtube_integration'),
+            array('label' => 'YouVersion Integration', 'search_only' => true, 'url' => $settings . '#surfside-focus-youversion', 'search' => 'Bible scripture passage API', 'permission' => 'youversion_integration'),
+            array('label' => 'Giving', 'search_only' => true, 'url' => $settings . '#surfside-focus-giving', 'search' => 'tithes donations giving form', 'permission' => 'giving'),
+            array('label' => 'Cloudflare Turnstile', 'search_only' => true, 'url' => $settings . '#surfside-focus-cloudflare-turnstile', 'search' => 'captcha spam protection', 'permission' => 'turnstile'),
             array('label' => 'Staff Access', 'url' => surfside_tools_staff_page_url('access'), 'search' => 'users permissions roles login Google account', 'cap' => 'tools_admin'),
         )),
     );
@@ -222,7 +224,7 @@ function surfside_tools_workspace_navigation($groups, $active) {
             <ul>
               <?php foreach ($group['items'] as $item) :
                 $selected = $active['label'] === $item['label'] && $active['group'] === $group['title']; ?>
-                <li><a data-ss-link data-keywords="<?php echo esc_attr($item['search'] ?? ''); ?>" class="<?php echo $selected ? 'is-active' : ''; ?>" href="<?php echo esc_url($item['url']); ?>" <?php if ($selected) echo 'aria-current="page"'; ?>><?php echo esc_html($item['label']); ?></a></li>
+                <li<?php if (!empty($item['search_only'])) echo ' hidden'; ?>><a data-ss-link<?php if (!empty($item['search_only'])) echo ' data-ss-search-only="1"'; ?> data-keywords="<?php echo esc_attr($item['search'] ?? ''); ?>" class="<?php echo $selected ? 'is-active' : ''; ?>" href="<?php echo esc_url($item['url']); ?>" <?php if ($selected) echo 'aria-current="page"'; ?>><?php echo esc_html($item['label']); ?></a></li>
               <?php endforeach; ?>
             </ul>
           </div>

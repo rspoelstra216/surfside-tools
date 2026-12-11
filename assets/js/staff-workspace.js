@@ -31,7 +31,8 @@
       groups.forEach(function (group) {
         var count = 0;
         Array.prototype.forEach.call(group.querySelectorAll('[data-ss-link]'), function (link) {
-          var matches = phrase === '' ||
+          var searchOnly = link.getAttribute('data-ss-search-only') === '1';
+          var matches = phrase === '' ? !searchOnly :
             normalize(link.textContent + ' ' + (link.getAttribute('data-keywords') || '') + ' ' +
               group.querySelector('h2').textContent).indexOf(phrase) !== -1;
           if (link.parentElement) link.parentElement.hidden = !matches;
@@ -81,14 +82,13 @@
           }
         }
       } else if (event.key === 'ArrowDown' && event.target === search) {
-        var first = root.querySelector('[data-ss-link]:not([hidden])');
         // Hidden parent <li> and groups are excluded from keyboard results.
         var visible = Array.prototype.find.call(root.querySelectorAll('[data-ss-link]'), function (link) {
           return !link.parentElement.hidden && !link.closest('[data-ss-group]').hidden;
         });
-        if (visible || first) {
+        if (visible) {
           event.preventDefault();
-          (visible || first).focus();
+          visible.focus();
         }
       }
     });
@@ -119,15 +119,22 @@
       if (!target) return;
       target.open = true;
       target.scrollIntoView({ block: 'start', behavior: 'auto' });
-      // Selecting a settings result should update the highlighted link too.
-      Array.prototype.forEach.call(root.querySelectorAll('a[aria-current="page"]'), function (a) {
-        a.removeAttribute('aria-current');
-        a.classList.remove('is-active');
-      });
-      var selected = Array.prototype.find.call(root.querySelectorAll('[data-ss-link]'), function (a) {
+      // Search-only aliases open the specific accordion but keep the canonical
+      // Integrations entry selected in the ordinary drawer and breadcrumb.
+      var links = root.querySelectorAll('[data-ss-link]');
+      var selected = Array.prototype.find.call(links, function (a) {
         return a.hash === window.location.hash;
       });
+      if (selected && selected.getAttribute('data-ss-search-only') === '1') {
+        selected = Array.prototype.find.call(links, function (a) {
+          return !a.hash && a.pathname === selected.pathname && a.origin === selected.origin;
+        });
+      }
       if (selected) {
+        Array.prototype.forEach.call(root.querySelectorAll('a[aria-current="page"]'), function (a) {
+          a.removeAttribute('aria-current');
+          a.classList.remove('is-active');
+        });
         selected.setAttribute('aria-current', 'page');
         selected.classList.add('is-active');
         var breadcrumb = root.querySelector('.surfside-workspace-breadcrumb [aria-current="page"]');
@@ -136,6 +143,7 @@
     }
     window.addEventListener('hashchange', focusSetting);
     focusSetting();
+    filterTools();
     setOpen(false, false);
   }
 
