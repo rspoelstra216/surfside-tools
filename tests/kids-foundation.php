@@ -1721,16 +1721,21 @@ echo "Compact child and consent presentation checks passed.\n";
 
 
 // Narrowed children's ministry consent requires fresh acceptance.
-expect(surfside_kids_sms_version(),'kids-care-draft-v2','revised disclosure version');
+expect(surfside_kids_sms_version(),'kids-care-v3','revised disclosure version');
+foreach (array('Surfside Community Fellowship','Message frequency varies','Message and data rates may apply','STOP','HELP','Consent is optional') as $required_disclosure) {
+    expect(str_contains(surfside_kids_sms_disclosure(),$required_disclosure),true,'required SMS disclosure: '.$required_disclosure);
+}
 expect(str_contains(surfside_kids_sms_disclosure(),'check-in, pickup, and care'),true,'child-specific text scope');
 $previous_profile=$profile;
-$previous_profile['safety']['events']['sms'][''][$gid]['details']['version']='kids-operational-draft-v1';
+$previous_profile['safety']['events']['sms'][''][$gid]['details']['version']='kids-care-draft-v2';
 ob_start();
 surfside_kids_guardian_sms_panel($previous_profile,surfside_kids_family_edit_row($previous_profile,'guardians',$gid));
 $previous_markup=ob_get_clean();
 expect(str_contains($previous_markup,'Update needed'),true,'prior disclosure requires confirmation');
 expect(str_contains($previous_markup,'Withdraw consent'),true,'prior consent remains withdrawable');
 expect(str_contains($previous_markup,'I agree to receive text messages.'),true,'fresh acceptance required');
+expect(str_contains($previous_markup,'/privacy-policy/'),true,'privacy policy link visible before consent');
+expect(str_contains($previous_markup,'/sms-terms/'),true,'SMS terms link visible before consent');
 echo "Children's ministry consent wording checks passed.\n";
 
 
