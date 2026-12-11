@@ -114,10 +114,10 @@ function surfside_kids_safety_kind($action) {
 }
 
 function surfside_kids_sms_disclosure() {
-    return 'I agree to receive text messages from Surfside Community Fellowship regarding my children’s check-in, pickup, and care while participating in children’s ministry activities. I may withdraw my consent at any time.';
+    return 'I agree to receive recurring automated, non-promotional text messages from Surfside Community Fellowship regarding my children’s check-in, pickup, and care, including digital pickup claim tags and requests to contact children’s ministry staff. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for assistance. Consent is optional and is not required for children’s ministry participation or standard check-in and pickup.';
 }
 
-function surfside_kids_sms_version() { return 'kids-care-draft-v2'; }
+function surfside_kids_sms_version() { return 'kids-care-v3'; }
 
 function surfside_kids_safety_person_fields($raw) {
     $name=surfside_kids_family_text($raw['name'] ?? null,160,true);
