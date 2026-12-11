@@ -48,6 +48,7 @@ function wp_nonce_field($action, $name) {
 function get_option($key, $default = false) { return $GLOBALS['saved_options'][$key] ?? $default; }
 function update_option($key, $value, $autoload = false) { $GLOBALS['saved_options'][$key] = $value; return true; }
 function delete_option($key) { unset($GLOBALS['saved_options'][$key]); return true; }
+function wp_remote_post($url,$args) { $GLOBALS['twilio_posts'][]=array($url,$args); return $GLOBALS['twilio_response']; }
 function wp_remote_get($url,$args) { $GLOBALS['twilio_requests'][]=array($url,$args); return $GLOBALS['twilio_response']; }
 function is_wp_error($value) { return false; }
 function wp_remote_retrieve_response_code($response) { return $response['code'] ?? 0; }
@@ -90,6 +91,20 @@ function surfside_tools_visual_css_settings_panel() {
 }
 function surfside_tools_staff_login_box() { return 'login'; }
 
+define('ARRAY_A','ARRAY_A');
+function surfside_kids_operational() { return $GLOBALS['kids_operational'] ?? true; }
+function surfside_kids_family_id_valid($id) { return is_string($id) && preg_match('/\A[0-9a-f]{32}\z/',$id)===1; }
+function surfside_kids_family_table_names() { return array('guardians'=>'fixture_guardians','family_guardians'=>'fixture_members','families'=>'fixture_families'); }
+function surfside_kids_email_link_eligible($family,$guardian) { return $GLOBALS['phone_eligible'] ?? true; }
+class PhoneLinkFixture {
+    public $last_error='';
+    public $rows=array();
+    public $query;
+    function prepare($sql,...$args) { return array($sql,$args); }
+    function get_results($query,$mode) { $this->query=$query; return $this->rows; }
+}
+require dirname(__DIR__) . '/includes/kids-web-phone.php';
+require dirname(__DIR__) . '/includes/kids-phone-verify.php';
 require dirname(__DIR__) . '/includes/twilio-verify-settings.php';
 require dirname(__DIR__) . '/includes/frontend-settings.php';
 check(isset($GLOBALS['shortcodes']['surfside_staff_settings']),
@@ -212,6 +227,53 @@ check($url==='https://verify.twilio.com/v2/Services/'.$service && $args['redirec
 check($args['headers']['Authorization']==='Basic '.base64_encode($key.':'.$secret),'API key authentication');
 $GLOBALS['twilio_response']['body']=json_encode(array('sid'=>$service,'account_sid'=>'AC'.str_repeat('f',32)));
 check(strpos(surfside_tools_twilio_verify_handle_post(),'could not be confirmed')!==false,'Wrong account rejected');
+// Internal Verify transport: all network responses are synthetic.
+$GLOBALS['twilio_posts']=array();
+$number='+13215550123';
+$sid='VE'.str_repeat('e',32);
+check(surfside_kids_phone_link_number('(321) 555-0123')===$number,'Formatted number normalized');
+check(surfside_kids_phone_link_number('+44 1234567890')===null,'Non-NANP number rejected');
+$wpdb=new PhoneLinkFixture();
+$guardian=str_repeat('1',32); $family=str_repeat('2',32);
+$row=array('guardian_id'=>$guardian,'family_id'=>$family,'is_test'=>1);
+$wpdb->rows=array($row);
+check(surfside_kids_phone_link_candidate($number)===array('family_id'=>$family,'guardian_id'=>$guardian),'Unique eligible test guardian');
+check($wpdb->query[1]===array('3215550123','13215550123',$number) && !str_contains($wpdb->query[0],'WHERE f.is_test'),'All matching records considered before preview filtering');
+$wpdb->rows=array($row,array_replace($row,array('is_test'=>0)));
+check(surfside_kids_phone_link_candidate($number)===null,'Mixed test and production duplicate denied');
+$wpdb->rows=array(array_replace($row,array('is_test'=>0)));
+check(surfside_kids_phone_link_candidate($number)===null,'Production guardian denied');
+$wpdb->rows=array($row); $GLOBALS['phone_eligible']=false;
+check(surfside_kids_phone_link_candidate($number)===null,'Ineligible guardian denied');
+$GLOBALS['phone_eligible']=true;
+$wpdb->last_error='fixture';
+check(surfside_kids_phone_link_candidate($number)===null,'Database failure denied');
+$wpdb->last_error='';
+$body=array('sid'=>$sid,'account_sid'=>$account,'service_sid'=>$service,'to'=>$number,'channel'=>'sms','status'=>'pending','valid'=>false);
+$GLOBALS['twilio_response']=array('code'=>201,'body'=>json_encode($body));
+check(surfside_kids_phone_verify_request('start',$number)===$sid,'Start returns only verification SID');
+list($url,$args)=$GLOBALS['twilio_posts'][0];
+check($url==='https://verify.twilio.com/v2/Services/'.$service.'/Verifications' && $args['redirection']===0,'Fixed start endpoint');
+parse_str($args['body'],$fields);
+check($fields===array('To'=>$number,'Channel'=>'sms'),'SMS-only start body');
+check(surfside_kids_phone_verify_request('check',$number,$sid,'012345')===null,'Pending is not approval');
+$approved=array_replace($body,array('status'=>'approved','valid'=>true));
+$GLOBALS['twilio_response']['body']=json_encode($approved);
+check(surfside_kids_phone_verify_request('check',$number,$sid,'012345')===true,'Exact approved verification');
+list($url,$args)=end($GLOBALS['twilio_posts']);
+parse_str($args['body'],$fields);
+check($url==='https://verify.twilio.com/v2/Services/'.$service.'/VerificationCheck' && $fields===array('VerificationSid'=>$sid,'Code'=>'012345'),'Check scoped to verification SID and preserves leading zero');
+foreach (array('sid'=>'VE'.str_repeat('f',32),'service_sid'=>'VA'.str_repeat('f',32),'account_sid'=>'AC'.str_repeat('f',32),'to'=>'+13215550124','channel'=>'call','valid'=>false) as $field=>$wrong) {
+    $GLOBALS['twilio_response']['body']=json_encode(array_replace($approved,array($field=>$wrong)));
+    check(surfside_kids_phone_verify_request('check',$number,$sid,'012345')===null,'Mismatched provider result rejected: '.$field);
+}
+$GLOBALS['twilio_response']=array('code'=>404,'body'=>json_encode($approved));
+check(surfside_kids_phone_verify_request('check',$number,$sid,'012345')===null,'Expired/consumed provider verification fails closed');
+$count=count($GLOBALS['twilio_posts']);
+check(surfside_kids_phone_verify_request('check',$number,$sid,'12345')===null,'Invalid code blocked locally');
+$GLOBALS['kids_operational']=false;
+check(surfside_kids_phone_verify_request('start',$number)===null && count($GLOBALS['twilio_posts'])===$count,'Disabled module or invalid input does not call provider');
+$GLOBALS['kids_operational']=true;
 $_POST=array('surfside_twilio_verify_action'=>'remove','surfside_twilio_verify_nonce'=>'valid-surfside_twilio_verify');
 surfside_tools_twilio_verify_handle_post();
 check(surfside_tools_twilio_verify_credentials()===null,'Authorized removal clears credentials');
