@@ -2078,7 +2078,9 @@ class KidsEmailInviteFixture extends KidsParentFixture {
         if (is_array($query) && str_starts_with($query[0],'SELECT g.id AS guardian_id,fg.family_id,f.is_test')) {
             $out=array();
             foreach ($this->rows['fixture_surfside_kids_guardians'] ?? array() as $g) {
-                if (strtolower(trim($g['email']))!==$query[1][0]) continue;
+                if (str_contains($query[0],"g.phone")) {
+                    if (surfside_kids_web_phone_normalize($g['phone'] ?? null)!==$query[1][0]) continue;
+                } elseif (strtolower(trim($g['email'] ?? ''))!==$query[1][0]) continue;
                 $members=array_values(array_filter($this->rows['fixture_surfside_kids_family_guardians'] ?? array(),static function($m)use($g){return $m['guardian_id']===$g['id'];}));
                 if (!$members) $out[]=array('guardian_id'=>$g['id'],'family_id'=>null,'is_test'=>null);
                 foreach ($members as $m) {
@@ -2192,6 +2194,79 @@ expect(count($wpdb->rows['fixture_surfside_kids_families']),1,'no duplicate fami
 expect(is_wp_error(surfside_kids_invite_redeem($claims,array('code'=>$code))),true,'email code single use');
 expect(surfside_kids_email_link_issue($claims),null,'already linked account cannot get new code');
 echo "Self-service email family-linking fixture checks passed.\n";
+
+// Test the phone-link workflow against synthetic Twilio responses and the real invite transaction.
+require_once __DIR__ . '/../includes/twilio-verify-settings.php';
+function wp_remote_post($url,$args) {
+    parse_str($args['body'],$fields);
+    $GLOBALS['kids_phone_requests'][]=array('url'=>$url,'fields'=>$fields);
+    $c=surfside_tools_twilio_verify_credentials();
+    $start=str_ends_with($url,'/Verifications');
+    $approved=!$start && ($fields['Code'] ?? '')==='012345';
+    if (!$start && isset($GLOBALS['kids_phone_after_check'])) ($GLOBALS['kids_phone_after_check'])();
+    return array('code'=>200,'body'=>json_encode(array('account_sid'=>$c['account_sid'],'service_sid'=>$c['service_sid'],
+        'to'=>'+13215550124','channel'=>'sms','sid'=>'VE'.str_repeat('d',32),
+        'status'=>$approved?'approved':'pending','valid'=>$approved)));
+}
+function wp_remote_retrieve_response_code($response) { return $response['code']; }
+function wp_remote_retrieve_body($response) { return $response['body']; }
+$options[SURFSIDE_TOOLS_TWILIO_VERIFY_OPTION]=array('account_sid'=>'AC'.str_repeat('a',32),'key_sid'=>'SK'.str_repeat('b',32),
+    'service_sid'=>'VA'.str_repeat('c',32),'key_secret'=>'synthetic-secret-1234567890');
+$wpdb=new KidsEmailInviteFixture();
+$a=surfside_kids_parent_register($hash_a,$parent_raw);
+$account=surfside_kids_parent_account($hash_a);$family=$account['family_id'];$cid=$a['children'][0]['id'];
+$guardian=str_repeat('9',32);
+$wpdb->rows['fixture_surfside_kids_guardians'][]=array('id'=>$guardian,'first_name'=>'Phone','last_name'=>'Guardian','phone'=>'(321) 555-0124','email'=>'other@example.invalid');
+$wpdb->rows['fixture_surfside_kids_family_guardians'][]=array('family_id'=>$family,'guardian_id'=>$guardian);
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$cid,'subject_id'=>$guardian,
+    'kind'=>'guardian_checkin','revision'=>1,'state'=>'granted','details'=>'[]');
+$claims=array('sub'=>'parent-b','email_verified'=>true,'email'=>'phone-user@example.invalid');
+$raw=array('phone'=>'3215550124','confirm_sms'=>true);
+$redeem=array('phone'=>'3215550124','code'=>'012345');
+$GLOBALS['kids_phone_requests']=array();
+expect(is_wp_error(surfside_kids_phone_link_request($claims,array('phone'=>'3215550124'))),true,'explicit SMS request required');
+expect(count($GLOBALS['kids_phone_requests']),0,'no request without attestation');
+$wpdb->fail_table='fixture_surfside_kids_family_audit';
+expect(surfside_kids_phone_link_request($claims,$raw),array('status'=>'requested'),'audit failure keeps generic receipt');
+expect(count($GLOBALS['kids_phone_requests']),0,'audit failure prevents sending');
+$wpdb->fail_table='';
+delete_transient('surfside_kids_phone_send_'.$hash_b);
+expect(surfside_kids_phone_link_request($claims,$raw),array('status'=>'requested'),'phone request receipt');
+expect(count($GLOBALS['kids_phone_requests']),1,'one provider start');
+$invite=$wpdb->rows['fixture_surfside_kids_parent_invites'][0];
+expect($invite['state'],'phone_code_0','reserved phone challenge');
+expect($invite['email_hash'],surfside_kids_phone_link_binding($hash_b,'+13215550124',$family,$guardian),'challenge bound to signed-in UID and exact guardian');
+expect(surfside_kids_phone_link_request($claims,$raw),array('status'=>'requested'),'repeat receipt generic');
+expect(count($GLOBALS['kids_phone_requests']),1,'repeat request does not send');
+$wrong_claims=$claims;$wrong_claims['sub']='parent-a';
+expect(is_wp_error(surfside_kids_phone_link_redeem($wrong_claims,$redeem)),true,'other account cannot redeem');
+expect(count($GLOBALS['kids_phone_requests']),1,'other account never calls provider');
+$wrong=$redeem;$wrong['code']='111111';
+for ($attempt=1;$attempt<=5;$attempt++) {
+    expect(is_wp_error(surfside_kids_phone_link_redeem($claims,$wrong)),true,'wrong code denied');
+    expect($wpdb->rows['fixture_surfside_kids_parent_invites'][0]['state'],'phone_code_'.$attempt,'attempt counted');
+}
+expect(is_wp_error(surfside_kids_phone_link_redeem($claims,$redeem)),true,'exhausted code denied');
+expect(count($GLOBALS['kids_phone_requests']),6,'exhausted challenge never calls provider');
+$wpdb->rows['fixture_surfside_kids_parent_invites'][0]['expires_at']='2000-01-01 00:00:00';
+delete_transient('surfside_kids_phone_send_'.$hash_b);
+delete_transient('surfside_kids_phone_dest_'.hash_hmac('sha256','+13215550124',wp_salt('auth')));
+expect(surfside_kids_phone_link_request($claims,$raw),array('status'=>'requested'),'fresh challenge after expiry');
+$wpdb->rows['fixture_surfside_kids_safety_events'][]=array('family_id'=>$family,'child_id'=>$cid,'subject_id'=>$guardian,'kind'=>'restriction','revision'=>1,'state'=>'active','details'=>'[]');
+expect(is_wp_error(surfside_kids_phone_link_redeem($claims,$redeem)),true,'new restriction denies redemption');
+array_pop($wpdb->rows['fixture_surfside_kids_safety_events']);
+$wpdb->rows['fixture_surfside_kids_guardians'][]=array('id'=>str_repeat('8',32),'phone'=>'3215550124','email'=>'duplicate@example.invalid');
+expect(is_wp_error(surfside_kids_phone_link_redeem($claims,$redeem)),true,'new ambiguous number denies redemption');
+array_pop($wpdb->rows['fixture_surfside_kids_guardians']);
+$before_grants=$wpdb->rows['fixture_surfside_kids_safety_events'];
+$linked=surfside_kids_phone_link_redeem($claims,$redeem);
+expect($linked['family']['id'],$family,'phone link binds existing family');
+expect($linked['children'],array(),'phone link grants no management permission');
+expect($wpdb->rows['fixture_surfside_kids_safety_events'],$before_grants,'all original grants unchanged');
+expect(count($wpdb->rows['fixture_surfside_kids_families']),1,'no duplicate family');
+expect(is_wp_error(surfside_kids_phone_link_redeem($claims,$redeem)),true,'successful code cannot replay');
+echo "Phone family-linking transaction checks passed.\n";
+
 
 
 
