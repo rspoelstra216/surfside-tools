@@ -628,6 +628,7 @@ require_once __DIR__ . '/kids-station-auth.php';
 require_once __DIR__ . '/kids-station-browser.php';
 require_once __DIR__ . '/kids-web-entry.php';
 require_once __DIR__ . '/kids-phone-verify.php';
+require_once __DIR__ . '/kids-parent-phone-link.php';
 require_once __DIR__ . '/kids-station-display.php';
 require_once __DIR__ . '/kids-checkin-completion.php';
 
