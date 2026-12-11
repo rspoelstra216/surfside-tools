@@ -243,8 +243,8 @@ function surfside_tools_visual_css_settings_panel() {
     <?php if (isset($_GET['visual_css_saved'])) : ?>
         <div class="surfside-front-settings-notice surfside-front-settings-success">Visual CSS saved.</div>
     <?php endif; ?>
-    <details class="surfside-front-settings-card surfside-integration-card surfside-visual-css-settings-card">
-        <summary><span>Reveal &amp; Countdown Styling</span><span class="surfside-integration-summary-action">Configure</span></summary>
+    <details id="surfside-visual-css" class="surfside-front-settings-card surfside-integration-card surfside-visual-css-settings-card">
+        <summary><span>Reveal &amp; Countdown Styling</span><span class="surfside-integration-status <?php echo trim($css) !== '' ? 'is-configured' : ''; ?>"><?php echo trim($css) !== '' ? 'Custom overrides' : 'Default styling'; ?></span></summary>
         <div class="surfside-integration-body">
             <p class="surfside-staff-muted">Add only the rules you want to change. These overrides load after the built-in Surfside Tools styles. Leave this blank to use the defaults.</p>
             <form method="post">

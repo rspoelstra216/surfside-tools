@@ -148,7 +148,7 @@ function surfside_tools_youtube_settings_panel() {
     ob_start();
     ?>
     <details id="surfside-youtube" class="surfside-front-settings-card surfside-integration-card">
-        <summary><span>YouTube Sermon Archive</span></summary>
+        <summary><span>YouTube Sermon Archive</span><span class="surfside-integration-status <?php echo $configured ? 'is-configured' : ''; ?>"><?php echo $configured ? 'Configured' : 'Not configured'; ?></span></summary>
         <div class="surfside-integration-body">
             <p class="surfside-front-description">Import public video titles, series playlists, thumbnails and sermon dates into Surfside Tools. Videos stay on YouTube. API credentials are never sent to the app or visitors.</p>
 
