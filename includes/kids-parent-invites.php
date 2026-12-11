@@ -51,7 +51,8 @@ function surfside_kids_email_code_attempts($state) {
 }
 
 function surfside_kids_invite_pending($state) {
-    return in_array($state,array('pending','email_pending'),true) || surfside_kids_email_code_attempts($state)!==null;
+    return in_array($state,array('pending','email_pending'),true) || surfside_kids_email_code_attempts($state)!==null ||
+        (function_exists('surfside_kids_phone_link_pending') && surfside_kids_phone_link_pending($state));
 }
 
 /** A short code is never a global lookup key. Bind its keyed digest to the
