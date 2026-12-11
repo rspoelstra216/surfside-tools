@@ -101,3 +101,7 @@ A later PR may create a dedicated Appearance screen for the Reveal &
 Countdown styling editor and remove it from this page. That is not part
 of this consolidation; this release makes no data migration or change
 to that editor's public CSS behavior.
+
+## Follow-up presentation consistency
+
+All integration headers now share a title, right-aligned configuration status and expand control. Configured means settings exist, not that a live connection has been verified. Maps saves inside its own accordion; Giving and Turnstile now have independent forms and explicit actions (legacy combined submissions are still supported without clearing omitted fields). Existing provider test/sync actions and secrets remain unchanged. The advanced appearance editor remains in this workspace. The submitted or linked accordion reopens after actions. Mobile headers stack the status under the title.

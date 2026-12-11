@@ -121,13 +121,13 @@ function surfside_tools_openai_integration_panel() {
     $server_key = surfside_tools_openai_key_from_config();
     $saved = surfside_tools_openai_stored_api_key() !== '';
     $configured = $server_key || $saved;
-    $status = $server_key ? 'Managed by server' : ($saved ? 'Key saved' : 'Not configured');
+    $status = $server_key ? 'Managed by server' : ($saved ? 'Configured' : 'Not configured');
 
     ob_start();
     ?>
     <details id="surfside-openai" class="surfside-front-settings-card surfside-integration-card">
         <summary><span>OpenAI — ProPresenter Announcements</span>
-            <span class="surfside-integration-status"><?php echo esc_html($status); ?></span>
+            <span class="surfside-integration-status <?php echo $configured ? 'is-configured' : ''; ?>"><?php echo esc_html($status); ?></span>
         </summary>
         <div class="surfside-integration-body">
             <p class="surfside-staff-muted">Generates ProPresenter-ready announcement slides immediately after the weekly DOCX upload. The original announcements and Saturday release are unaffected.</p>
@@ -145,6 +145,7 @@ function surfside_tools_openai_integration_panel() {
                     <p><button type="submit" class="surfside-front-primary-button">Save OpenAI Key</button></p>
                 </form>
             <?php endif; ?>
+            <div class="surfside-integration-actions">
             <?php if ($configured) : ?>
                 <form method="post">
                     <?php wp_nonce_field('surfside_openai_integration', 'surfside_openai_integration_nonce'); ?>
@@ -159,6 +160,7 @@ function surfside_tools_openai_integration_panel() {
                     <p><button type="submit" class="surfside-front-delete-button">Remove saved key</button></p>
                 </form>
             <?php endif; ?>
+            </div>
             <p class="surfside-front-description">
                 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Create or manage an OpenAI API key</a>.
                 API usage is billed separately from ChatGPT.

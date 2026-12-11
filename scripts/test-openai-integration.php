@@ -68,7 +68,7 @@ check(strpos($notice, 'API key saved') !== false, 'Administrator can save key');
 check(surfside_tools_openai_stored_api_key() === $secret, 'Key stored without modification');
 check(surfside_tools_propresenter_api_key() === $secret, 'Slide generator reads dashboard key');
 $panel = surfside_tools_openai_integration_panel();
-check(strpos($panel, 'Key saved') !== false, 'Shows configured status');
+check(strpos($panel, 'Configured') !== false, 'Shows configured status');
 check(strpos($panel, 'Test OpenAI Connection') !== false, 'Test button appears');
 check(strpos($panel, 'Remove saved key') !== false, 'Remove control appears');
 check(strpos($panel, $secret) === false, 'Saved key never rendered in page markup');

@@ -77,7 +77,7 @@ function surfside_tools_twilio_verify_panel() {
     $config=surfside_tools_twilio_verify_credentials();
     ob_start(); ?>
     <details id="surfside-twilio-verify" class="surfside-front-settings-card surfside-integration-card">
-        <summary><span>Twilio — Surfside Kids Verify</span><span class="surfside-integration-status"><?php echo $config!==null?'Credentials saved':'Not configured'; ?></span></summary>
+        <summary><span>Twilio — Surfside Kids Verify</span><span class="surfside-integration-status <?php echo $config!==null?'is-configured':''; ?>"><?php echo $config!==null?'Configured':'Not configured'; ?></span></summary>
         <div class="surfside-integration-body">
             <p class="surfside-staff-muted">Prepare phone verification for existing-family linking. This configuration does not enable SMS delivery or alter check-in or account permissions.</p>
             <form method="post" autocomplete="off">
@@ -93,16 +93,18 @@ function surfside_tools_twilio_verify_panel() {
                 <p><button type="submit" class="surfside-front-primary-button">Save Twilio Verify Settings</button></p>
             </form>
             <?php if ($config!==null) : ?>
+                <div class="surfside-integration-actions">
                 <form method="post">
                     <?php wp_nonce_field('surfside_twilio_verify','surfside_twilio_verify_nonce'); ?>
                     <input type="hidden" name="surfside_twilio_verify_action" value="test">
                     <p><button type="submit" class="surfside-front-secondary-button">Test Connection</button></p>
                 </form>
-                <form method="post">
+                <form method="post" onsubmit="return confirm('Remove the saved Twilio Verify credentials? Phone verification will be unavailable until configured again.');">
                     <?php wp_nonce_field('surfside_twilio_verify','surfside_twilio_verify_nonce'); ?>
                     <input type="hidden" name="surfside_twilio_verify_action" value="remove">
                     <p><button type="submit" class="surfside-front-delete-button">Remove saved credentials</button></p>
                 </form>
+                </div>
             <?php endif; ?>
             <p><a href="https://console.twilio.com/" target="_blank" rel="noopener noreferrer">Open Twilio Console</a></p>
         </div>

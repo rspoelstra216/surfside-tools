@@ -65,15 +65,11 @@ function add_query_arg($key, $value, $url = null) {
     }
     return $url . (strpos($url, '?') === false ? '?' : '&') . http_build_query($values);
 }
-function surfside_tools_church_settings_shared_save() { return ''; }
 function surfside_tools_twitch_settings_handle_post() { return ''; }
-function surfside_tools_church_settings_shared_integrations_panel() {
-    return '<form method="post" class="surfside-shared-integrations-form">' .
-      '<input type="hidden" name="surfside_church_integrations_action" value="save_shared_integrations">' .
-      '<details class="surfside-integration-card"><summary>Giving</summary></details>' .
-      '<details class="surfside-integration-card"><summary>Cloudflare Turnstile</summary></details>' .
-      '<p class="surfside-shared-integrations-save"><button type="submit">Save Giving &amp; Turnstile</button></p></form>';
-}
+function esc_url_raw($value) { return $value; }
+function surfside_tools_app_settings() { return get_option('surfside_tools_app_settings', array()); }
+function surfside_tools_contact_settings() { return get_option('surfside_tools_contact_settings', array()); }
+require dirname(__DIR__) . '/includes/church-settings-polish.php';
 function surfside_tools_youtube_settings_panel() {
     return '<details id="surfside-youtube" class="surfside-front-settings-card">' .
       '<summary>YouTube Sermon Archive</summary>' .
@@ -132,7 +128,8 @@ foreach (array(
     'Save Twilio Verify Settings',
     'Save Google Maps Settings',
     'Save YouTube Settings',
-    'Save Giving &amp; Turnstile',
+    'Save Giving Settings',
+    'Save Turnstile Settings',
     'Save Visual CSS',
 ) as $control) {
     check(strpos($html, $control) !== false, 'Visible local save action: ' . $control);
@@ -163,9 +160,36 @@ check(strpos($html, "'#surfside-youtube': 'surfside-youtube'") !== false &&
     'POST redirect to YouTube/YouVersion reopens the correct accordion');
 check(strpos($html, 'display:none!important}.surfside-youversion-row') === false,
     'YouVersion Save button is not hidden');
-check(strpos($html, 'surfside-front-settings .surfside-shared-integrations-save{display:block!important') !== false &&
+check(strpos($html, 'surfside-shared-integrations-save') === false &&
       strpos($html, 'surfside-front-settings .surfside-visual-css-settings-card form>p{display:block!important') !== false,
-    'Shared services and appearance Save buttons are visible');
+    'No detached shared Save button; appearance Save remains visible');
+$maps_start = strpos($html, '<details id="surfside-google-maps"');
+$maps_end = strpos($html, '</details>', $maps_start);
+check(strpos($html, 'Save Google Maps Settings', $maps_start) < $maps_end, 'Maps save sits inside the accordion');
+foreach (array('giving'=>'Giving','turnstile'=>'Turnstile') as $target=>$label) {
+    $start = strpos($html, '<details id="surfside-'.$target.'"');
+    $end = strpos($html, '</details>', $start);
+    check($start !== false && strpos($html, 'Save '.$label.' Settings', $start) < $end, 'Local save inside '.$target.' accordion');
+}
+check(strpos($html,'value="save_giving"')!==false && strpos($html,'value="save_turnstile"')!==false,'Independent action values');
+check(strpos($html,'grid-template-columns:minmax(0,1fr) auto 22px')!==false,'Shared right-aligned status and expander columns');
+$GLOBALS['saved_options']['surfside_tools_app_settings']=array('giving_url'=>'https://example.org/old','other'=>'keep');
+$GLOBALS['saved_options']['surfside_tools_contact_settings']=array('turnstile_site_key'=>'old-site','turnstile_secret_key'=>'old-secret','recipients'=>array('care'=>'keep'));
+$_SERVER['REQUEST_METHOD']='POST';
+$_POST=array('surfside_church_integrations_action'=>'save_giving','surfside_church_integrations_nonce'=>'valid-surfside_church_integrations_save','giving_url'=>'https://example.org/new','turnstile_site_key'=>'forged');
+surfside_tools_church_settings_shared_save();
+check(get_option('surfside_tools_app_settings')===array('giving_url'=>'https://example.org/new','other'=>'keep'),'Giving keeps unrelated app settings');
+check(get_option('surfside_tools_contact_settings')['turnstile_site_key']==='old-site','Giving cannot change Turnstile');
+$_POST=array('surfside_church_integrations_action'=>'save_turnstile','surfside_church_integrations_nonce'=>'valid-surfside_church_integrations_save','turnstile_site_key'=>'new-site','turnstile_secret_key'=>'','giving_url'=>'https://example.org/forged');
+surfside_tools_church_settings_shared_save();
+check(get_option('surfside_tools_contact_settings')===array('turnstile_site_key'=>'new-site','turnstile_secret_key'=>'old-secret','recipients'=>array('care'=>'keep')),'Turnstile preserves secret and contact routing');
+check(get_option('surfside_tools_app_settings')['giving_url']==='https://example.org/new','Turnstile cannot change Giving');
+$_POST['surfside_church_integrations_nonce']='wrong'; $_POST['turnstile_site_key']='forged';
+surfside_tools_church_settings_shared_save();
+check(get_option('surfside_tools_contact_settings')['turnstile_site_key']==='new-site','Bad nonce cannot save Turnstile');
+$_POST=array('surfside_church_integrations_action'=>'save_shared_integrations','surfside_church_integrations_nonce'=>'valid-surfside_church_integrations_save','giving_url'=>'https://example.org/legacy');
+surfside_tools_church_settings_shared_save();
+check(get_option('surfside_tools_app_settings')['giving_url']==='https://example.org/legacy' && get_option('surfside_tools_contact_settings')['turnstile_site_key']==='new-site','Legacy form without Turnstile fields cannot clear them');
 
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_POST = array(
@@ -304,7 +328,10 @@ check(strpos($visual, 'Save Visual CSS') !== false &&
 check(strpos($shared, "wp_nonce_field('surfside_church_integrations_save'") !== false &&
       strpos($shared, 'if ($can_giving)') !== false &&
       strpos($shared, 'if ($can_turnstile)') !== false &&
-      strpos($shared, "Save <?php echo $can_giving") !== false,
+      strpos($shared, 'value="save_giving"') !== false &&
+      strpos($shared, 'value="save_turnstile"') !== false &&
+      strpos($shared, 'Save Giving Settings') !== false &&
+      strpos($shared, 'Save Turnstile Settings') !== false,
     'Shared service nonce and independent Giving/Turnstile saves remain');
 
 echo "PASS: Integrations grouping, local saves, old-link redirects, permissions and options\n";

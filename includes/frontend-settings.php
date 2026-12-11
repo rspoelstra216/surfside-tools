@@ -147,21 +147,22 @@ function surfside_tools_staff_settings_shortcode() {
             <?php wp_nonce_field('surfside_front_settings', 'surfside_front_settings_nonce'); ?>
             <input type="hidden" name="surfside_front_settings_action" value="save_settings">
 
-            <details class="surfside-front-settings-card surfside-integration-card">
-                <summary><span>Google Maps</span></summary>
+            <details id="surfside-google-maps" class="surfside-front-settings-card surfside-integration-card">
+                <summary><span>Google Maps</span><span class="surfside-integration-status <?php echo $api_key ? 'is-configured' : ''; ?>"><?php echo $api_key ? 'Configured' : 'Not configured'; ?></span></summary>
                 <div class="surfside-integration-body">
                     <p class="surfside-staff-muted">Used for Google Places search in Calendar Manager and Weekly Update suggestions.</p>
                     <label for="surfside-front-google-key"><strong>Google Maps API Key</strong></label>
                     <div class="surfside-front-key-row">
                         <input id="surfside-front-google-key" type="password" autocomplete="off" name="google_maps_api_key" value="<?php echo esc_attr($api_key); ?>">
-                        <button type="button" class="surfside-front-secondary-button" id="surfside-front-test-maps">Test Connection</button>
                     </div>
                     <p class="surfside-front-description">The key should allow Maps JavaScript API and Places API for this website.</p>
                     <div id="surfside-front-maps-status" aria-live="polite"><?php echo $api_key ? 'Key saved — connection not tested in this browser.' : 'No API key saved.'; ?></div>
+                    <div class="surfside-integration-actions">
+                        <button type="submit" class="surfside-front-primary-button">Save Google Maps Settings</button>
+                        <button type="button" class="surfside-front-secondary-button" id="surfside-front-test-maps">Test Connection</button>
+                    </div>
                 </div>
             </details>
-
-            <p><button type="submit" class="surfside-front-primary-button">Save Google Maps Settings</button></p>
         </form>
 
         <?php endif; ?>
@@ -190,33 +191,51 @@ function surfside_tools_staff_settings_shortcode() {
     </div>
 
     <style>
-        .surfside-front-settings-card{background:#fff;border:1px solid rgba(7,27,58,.12);border-radius:18px;box-shadow:0 12px 32px rgba(7,27,58,.07);box-sizing:border-box}
-        .surfside-front-settings .surfside-integration-card{padding:0;overflow:hidden;margin:0 0 10px;box-shadow:none}
-        .surfside-integration-card>summary{display:grid;grid-template-columns:minmax(0,1fr) 24px;align-items:center;column-gap:14px;min-height:56px;box-sizing:border-box;padding:14px 18px;cursor:pointer;list-style:none;font-size:1.05rem;font-weight:800;color:#071b3a;background:#fff}
-        .surfside-integration-card>summary::-webkit-details-marker{display:none}.surfside-integration-card>summary:after{content:"+";font-size:1.3rem;color:#0b5fa5;margin:0;justify-self:end}.surfside-integration-card[open]>summary:after{content:"−"}
-        .surfside-integration-summary-action,.surfside-integration-status,.surfside-youversion-status{display:none!important}
-        .surfside-integration-body{padding:0 20px 20px;border-top:1px solid #e3e8ed}.surfside-integration-body>p:first-child{margin-top:16px}.surfside-integration-body label{display:block;margin-top:16px}
-        .surfside-integration-body input[type=url],.surfside-integration-body input[type=text],.surfside-integration-body input[type=password]{box-sizing:border-box;width:100%;max-width:720px;margin-top:7px;padding:10px 12px;border:1px solid #9aa9b8;border-radius:7px;font:inherit}
-        .surfside-front-settings-form fieldset{border:0;padding:0;margin:18px 0}.surfside-front-settings-form fieldset label{display:block;margin:10px 0}.surfside-front-key-row{display:flex;gap:10px;margin-top:8px}.surfside-front-key-row input{flex:1;min-width:0}.surfside-front-settings input[type=number]{padding:10px 12px;border:1px solid #9aa9b8;border-radius:7px;font:inherit}
-        .surfside-front-description{color:#526279;font-size:.92rem}.surfside-front-primary-button,.surfside-front-secondary-button,.surfside-front-delete-button{border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}.surfside-front-primary-button{border:0;background:#0b4f9c;color:#fff}.surfside-front-secondary-button{border:1px solid #0b4f9c;background:#fff;color:#0b4f9c}.surfside-front-delete-button{border:0;background:transparent;color:#b42318;text-decoration:underline;padding:4px}
-        .surfside-front-settings-notice{padding:13px 15px;border-radius:10px;margin-bottom:18px;font-weight:700}.surfside-front-settings-success{background:#edf7ed;color:#245f2a}.surfside-front-settings-error{background:#fdecec;color:#8b2323}
         .surfside-front-settings .surfside-integrations-section{margin:0 0 28px;display:grid;gap:10px}
-        .surfside-integrations-section-heading{margin:0 0 6px}
-        .surfside-integrations-section-heading h2{margin:0 0 5px!important;font-size:20px!important;color:#071b3a}
-        .surfside-integrations-section-heading p{margin:0;color:#526279;font-size:.94rem}
-        .surfside-front-settings .surfside-integrations-section .surfside-integration-card{margin:0}
-        .surfside-front-settings .surfside-integration-card>summary{display:flex;align-items:center;gap:10px}
-        .surfside-front-settings .surfside-integration-card>summary:after{margin-left:auto;flex:none}
-        .surfside-front-settings .surfside-integration-card>summary .surfside-integration-status{display:inline-flex!important;margin-left:auto;color:#526279;font-size:.78rem;font-weight:700;line-height:1.3}
+        .surfside-front-settings .surfside-integrations-section-heading{margin:0 0 6px}
+        .surfside-front-settings .surfside-integrations-section-heading h2{margin:0 0 5px;font-size:20px;color:#071b3a}
+        .surfside-front-settings .surfside-integrations-section-heading p{margin:0;color:#526279;font-size:.94rem}
+        .surfside-front-settings .surfside-integration-card{box-sizing:border-box;background:#fff;border:1px solid #d8e1ea;border-radius:14px;padding:0;overflow:hidden;margin:0;box-shadow:none;scroll-margin-top:24px}
+        .surfside-front-settings .surfside-integrations-section>form{margin:0;padding:0;display:grid;gap:10px}
+        .surfside-front-settings .surfside-integration-card>summary{display:grid;grid-template-columns:minmax(0,1fr) auto 22px;align-items:center;gap:12px;min-height:58px;box-sizing:border-box;padding:14px 18px;cursor:pointer;list-style:none;font-size:1.02rem;font-weight:750;color:#071b3a;background:#fff}
+        .surfside-front-settings .surfside-integration-card>summary::-webkit-details-marker{display:none}
+        .surfside-front-settings .surfside-integration-card>summary::marker{content:''}
+        .surfside-front-settings .surfside-integration-card>summary:after{content:"+";grid-column:3;font-size:1.25rem;line-height:1;color:#0b5fa5;margin:0;justify-self:end}
+        .surfside-front-settings .surfside-integration-card[open]>summary:after{content:"−"}
+        .surfside-front-settings .surfside-integration-card[open]>summary{background:#f5f8fc}
+        .surfside-front-settings .surfside-integration-card>summary:focus-visible{outline:2px solid #0b5fa5;outline-offset:-3px}
+        .surfside-front-settings .surfside-integration-card>summary .surfside-integration-status{display:inline-flex;justify-self:end;align-items:center;margin:0;border:1px solid #dbe3eb;background:#f3f6f9;color:#526279;border-radius:999px;padding:4px 9px;font-size:.76rem;font-weight:650;line-height:1.3;white-space:nowrap}
+        .surfside-front-settings .surfside-integration-card>summary .surfside-integration-status.is-configured{background:#eef6f1;border-color:#cce2d4;color:#245f40}
+        .surfside-front-settings .surfside-integration-summary-action{display:none}
+        .surfside-front-settings .surfside-integration-body{padding:18px 20px 20px;border-top:1px solid #e3e8ed}
+        .surfside-front-settings .surfside-integration-body>p:first-child{margin-top:0}
+        .surfside-front-settings .surfside-integration-body label:not(.screen-reader-text){display:block;margin-top:14px}
+        .surfside-front-settings .surfside-integration-body input[type=url],.surfside-front-settings .surfside-integration-body input[type=text],.surfside-front-settings .surfside-integration-body input[type=password],.surfside-front-settings input[type=number]{box-sizing:border-box;width:100%;max-width:720px;margin-top:7px;padding:10px 12px;border:1px solid #aebcca;border-radius:8px;font:inherit}
+        .surfside-front-settings .surfside-front-key-row{display:flex;gap:10px;margin-top:0}
+        .surfside-front-settings .surfside-front-key-row input{flex:1;min-width:0}
+        .surfside-front-settings .surfside-front-description{color:#526279;font-size:.92rem}
+        .surfside-front-settings .surfside-front-primary-button,.surfside-front-settings .surfside-front-secondary-button,.surfside-front-settings .surfside-front-delete-button{box-sizing:border-box;min-height:42px;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}
+        .surfside-front-settings .surfside-front-primary-button{border:1px solid #0b4f9c;background:#0b4f9c;color:#fff}
+        .surfside-front-settings .surfside-front-secondary-button{border:1px solid #0b4f9c;background:#fff;color:#0b4f9c}
+        .surfside-front-settings .surfside-front-delete-button{border:0;background:transparent;color:#b42318;text-decoration:underline;padding:8px 4px}
+        .surfside-front-settings button:disabled{opacity:.55;cursor:not-allowed}
+        .surfside-front-settings .surfside-front-settings-notice{padding:13px 15px;border-radius:10px;margin-bottom:18px;font-weight:700}
+        .surfside-front-settings .surfside-front-settings-success{background:#edf7ed;color:#245f2a}
+        .surfside-front-settings .surfside-front-settings-error{background:#fdecec;color:#8b2323}
+        .surfside-front-settings .surfside-integration-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 0}
+        .surfside-front-settings .surfside-integration-actions form,.surfside-front-settings .surfside-integration-actions form>p{margin:0;padding:0}
         .surfside-front-settings .surfside-integration-card form>p{margin:14px 0}
-        .surfside-front-settings .surfside-integration-card button[type=submit]{min-height:42px}
-        .surfside-front-settings .surfside-shared-integrations-save{display:block!important;margin:17px 0 0;padding:0 20px 18px}
         .surfside-front-settings .surfside-visual-css-settings-card form>p{display:block!important}
         .surfside-front-settings .surfside-youversion-row button[name="surfside_youversion_settings_action"][value="save"]{display:inline-flex!important}
-        .surfside-front-settings .surfside-front-settings-form>p{display:block!important;margin:6px 0 12px;padding:0 20px}
-        .surfside-shared-integrations-form{margin:0}
-        .surfside-front-settings input[type=number]{padding:10px 12px;border:1px solid #9aa9b8;border-radius:7px;font:inherit}
-        @media(max-width:720px){.surfside-front-key-row{display:block}.surfside-front-key-row button{margin-top:8px}.surfside-integration-card>summary{padding:13px 14px}.surfside-integration-body{padding:0 16px 16px}.surfside-front-settings .surfside-shared-integrations-save{padding:0 16px 16px}.surfside-front-settings .surfside-front-settings-form>p{padding:0 16px}.surfside-front-settings .surfside-front-primary-button{width:100%;justify-content:center}}
+        .surfside-front-settings .surfside-youversion-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        .surfside-front-settings .surfside-youversion-row input{flex:0 0 100%;margin:0 0 6px;max-width:720px}
+        @media(max-width:600px){
+            .surfside-front-settings .surfside-integration-card>summary{grid-template-columns:minmax(0,1fr) 22px;gap:5px 10px;padding:12px 14px}
+            .surfside-front-settings .surfside-integration-card>summary>span:first-child{grid-column:1;grid-row:1;overflow-wrap:anywhere}
+            .surfside-front-settings .surfside-integration-card>summary .surfside-integration-status{grid-column:1;grid-row:2;justify-self:start}
+            .surfside-front-settings .surfside-integration-card>summary:after{grid-column:2;grid-row:1/3;align-self:center}
+            .surfside-front-settings .surfside-integration-body{padding:16px}
+        }
     </style>
     <script>
     // Old fragment bookmarks cannot be redirected by PHP because fragments
@@ -233,10 +252,19 @@ function surfside_tools_staff_settings_shortcode() {
         const returnedHash = window.location.hash;
         const returnedId = {
           '#surfside-youtube': 'surfside-youtube',
-          '#surfside-youversion': 'surfside-youversion'
+          '#surfside-youversion': 'surfside-youversion',
+          '#surfside-focus-google-maps': 'surfside-google-maps',
+          '#surfside-focus-youtube-sermon-archive': 'surfside-youtube',
+          '#surfside-focus-youversion': 'surfside-youversion',
+          '#surfside-focus-giving': 'surfside-giving',
+          '#surfside-focus-cloudflare-turnstile': 'surfside-turnstile',
+          '#surfside-focus-reveal-countdown-styling': 'surfside-visual-css',
+          '#surfside-openai': 'surfside-openai',
+          '#surfside-twilio-verify': 'surfside-twilio-verify'
         }[returnedHash];
-        if(returnedId){
-          const card=document.getElementById(returnedId);
+        const submittedId = <?php echo wp_json_encode($notice ? 'surfside-google-maps' : ($openai_notice ? 'surfside-openai' : ($twilio_verify_notice ? 'surfside-twilio-verify' : ($shared_notice ? (($_POST['surfside_church_integrations_action'] ?? '') === 'save_turnstile' ? 'surfside-turnstile' : 'surfside-giving') : (isset($_GET['visual_css_saved']) ? 'surfside-visual-css' : ''))))); ?>;
+        if(submittedId || returnedId){
+          const card=document.getElementById(submittedId || returnedId);
           if(card){card.open=true;card.scrollIntoView({block:'start'})}
         }
         const mapsButton=document.getElementById('surfside-front-test-maps');
