@@ -73,7 +73,8 @@ function surfside_kids_phone_link_request($claims,$raw) {
             'expires_at'=>gmdate('Y-m-d H:i:s',$now+900),'state'=>'phone_code_0','created_at'=>gmdate('Y-m-d H:i:s',$now));
         $ok=$invite ? surfside_kids_family_edit_update($t['parent_invites'],$fields,array('guardian_id'=>$guardian),$marker)
             : surfside_kids_family_insert($t['parent_invites'],array('guardian_id'=>$guardian)+$fields,$marker);
-        if (!$ok) return null;
+        $saved=$ok?surfside_kids_invite_row($guardian):null;
+        if (!$saved || $GLOBALS['wpdb']->last_error || !surfside_kids_family_values_match($saved,$fields)) return null;
         $audit=surfside_kids_invite_audit($family,$guardian,'parent_phone_invite',$marker,$hash);
         return $audit===null?null:array('family'=>$family,'token'=>$token,'audit'=>$audit);
     });
@@ -105,6 +106,8 @@ function surfside_kids_phone_link_redeem($claims,$raw) {
         $busy='phone_busy_'.$next;
         if (!surfside_kids_family_edit_update($t['parent_invites'],array('state'=>$busy),
             array('guardian_id'=>$guardian,'state'=>$invite['state']),$marker)) return null;
+        $saved=surfside_kids_invite_row($guardian);
+        if (!$saved || $GLOBALS['wpdb']->last_error || $saved['state']!==$busy || $saved['token_hash']!==$invite['token_hash']) return null;
         return array('token'=>$invite['token_hash'],'sid'=>$sid,'attempt'=>$next,'state'=>$busy);
     });
     if (!$attempt) return surfside_kids_parent_error('denied',403);
@@ -114,12 +117,16 @@ function surfside_kids_phone_link_redeem($claims,$raw) {
             $invite['state']!==$attempt['state'] || $invite['expires_at']<=gmdate('Y-m-d H:i:s') ||
             strtotime($invite['created_at'].' UTC')+600<=time()) return null;
         if (!$approved) {
-            return surfside_kids_family_edit_update($t['parent_invites'],array('state'=>'phone_code_'.$attempt['attempt']),
-                array('guardian_id'=>$guardian,'state'=>$attempt['state']),$marker)?array('approved'=>false):null;
+            $next='phone_code_'.$attempt['attempt'];
+            if (!surfside_kids_family_edit_update($t['parent_invites'],array('state'=>$next),array('guardian_id'=>$guardian,'state'=>$attempt['state']),$marker)) return null;
+            $saved=surfside_kids_invite_row($guardian);
+            return $saved && !$GLOBALS['wpdb']->last_error && $saved['state']===$next && $saved['token_hash']===$invite['token_hash']?array('approved'=>false):null;
         }
         if (!surfside_kids_family_insert($t['parent_accounts'],array('uid_hash'=>$hash,'family_id'=>$family,'guardian_id'=>$guardian,
             'state'=>'active','created_at'=>gmdate('Y-m-d H:i:s')),$marker) ||
             !surfside_kids_family_edit_update($t['parent_invites'],array('state'=>'redeemed'),array('guardian_id'=>$guardian,'state'=>$attempt['state']),$marker)) return null;
+        $saved=surfside_kids_invite_row($guardian);
+        if (!$saved || $GLOBALS['wpdb']->last_error || $saved['state']!=='redeemed' || $saved['token_hash']!==$invite['token_hash']) return null;
         // Never add or restore child permissions.
         $audit=surfside_kids_invite_audit($family,$guardian,'parent_phone_account_link',$marker,$hash);
         return $audit===null?null:array('approved'=>true,'family'=>$family,'hash'=>$hash,'audit'=>$audit);
