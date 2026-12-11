@@ -6,6 +6,7 @@ const SURFSIDE_KIDS_PRINT_ALERT_CONFIG = 'surfside_kids_print_alert_config';
 const SURFSIDE_KIDS_PRINT_ALERT_STATE = 'surfside_kids_print_alert_state';
 const SURFSIDE_KIDS_PRINT_ALERT_CRON = 'surfside_kids_print_alert_tick';
 const SURFSIDE_KIDS_PRINT_ALERT_INTERVAL = 'surfside_kids_print_alert_minute';
+const SURFSIDE_KIDS_PRINT_HISTORY_LIMIT = 250;
 
 function surfside_kids_print_alert_config() {
     $config=get_option(SURFSIDE_KIDS_PRINT_ALERT_CONFIG,array());
@@ -32,7 +33,9 @@ add_action('init','surfside_kids_print_alert_schedule');
 
 function surfside_kids_print_alert_deactivate() {
     wp_clear_scheduled_hook(SURFSIDE_KIDS_PRINT_ALERT_CRON);
-    delete_option(SURFSIDE_KIDS_PRINT_ALERT_STATE);
+    surfside_kids_print_alert_lock(function() {
+        return surfside_kids_print_alert_reset(time());
+    },2);
 }
 
 /** Serialize settings changes and cron delivery across requests. A failed lock
@@ -88,19 +91,81 @@ function surfside_kids_print_alert_transition($state,$generation,$last,$now) {
     return array($state,$event);
 }
 
+/** Store transition and bounded history together, before mail, under the existing lock. */
+function surfside_kids_print_alert_history($state) {
+    return is_array($state['history'] ?? null) ? array_values($state['history']) : array();
+}
+
+function surfside_kids_print_alert_interrupt_history($history,$now) {
+    $i=count($history)-1;
+    if ($i>=0 && ($history[$i]['status'] ?? '')==='open') {
+        $history[$i]['status']='interrupted';
+        $history[$i]['interrupted_at']=$now;
+    }
+    return $history;
+}
+
+/** Carry a pre-upgrade open incident forward, without inventing a last-seen time. */
+function surfside_kids_print_alert_existing_history($previous) {
+    $history=surfside_kids_print_alert_history($previous);
+    $i=count($history)-1;
+    if (!empty($previous['offline']) && is_int($previous['offline_at'] ?? null) &&
+        ($i<0 || ($history[$i]['status'] ?? '')!=='open')) {
+        $history[]=array('detected_at'=>$previous['offline_at'],'last_seen'=>null,'status'=>'open');
+    }
+    return $history;
+}
+
+function surfside_kids_print_alert_update_history($previous,$state,$event,$last,$now) {
+    $history=surfside_kids_print_alert_existing_history($previous);
+    if (($previous['generation'] ?? null)!==$state['generation'] ||
+        (isset($previous['since']) && $previous['since']!==$state['since'])) {
+        $history=surfside_kids_print_alert_interrupt_history($history,$now);
+    }
+    if ($event==='offline') {
+        $history[]=array('detected_at'=>$now,
+                         'last_seen'=>is_int($last) && $last>=0 && $last<=$now ? $last : null,
+                         'status'=>'open');
+    } elseif ($event==='recovered') {
+        $i=count($history)-1;
+        if ($i>=0 && ($history[$i]['status'] ?? '')==='open') {
+            $history[$i]['status']='recovered';
+            $history[$i]['recovered_at']=$now;
+            $history[$i]['recovery_heartbeat']=$last;
+        }
+    }
+    if ($history || isset($previous['history'])) {
+        $state['history']=array_slice($history,-SURFSIDE_KIDS_PRINT_HISTORY_LIMIT);
+    }
+    return $state;
+}
+
+/** Stop monitoring without deleting incident records or claiming a recovery. */
+function surfside_kids_print_alert_reset($now) {
+    $previous=get_option(SURFSIDE_KIDS_PRINT_ALERT_STATE,false);
+    $history=surfside_kids_print_alert_interrupt_history(surfside_kids_print_alert_existing_history($previous),$now);
+    if (!$history) {
+        delete_option(SURFSIDE_KIDS_PRINT_ALERT_STATE);
+        return true;
+    }
+    $state=array('history'=>array_slice($history,-SURFSIDE_KIDS_PRINT_HISTORY_LIMIT));
+    if ($previous!==$state) update_option(SURFSIDE_KIDS_PRINT_ALERT_STATE,$state,false);
+    return get_option(SURFSIDE_KIDS_PRINT_ALERT_STATE,false)===$state;
+}
+
 function surfside_kids_print_alert_tick() {
     surfside_kids_print_alert_lock(function() {
         $config=surfside_kids_print_alert_config();
         $record=surfside_kids_print_service_credential();
         if (!$config['enabled'] || !is_email($config['email']) ||
             !surfside_kids_operational() || !$record) {
-            delete_option(SURFSIDE_KIDS_PRINT_ALERT_STATE);
-            return true;
+            return surfside_kids_print_alert_reset(time());
         }
         $now=time();
         $last=surfside_kids_print_service_heartbeat_record($record);
         $previous=get_option(SURFSIDE_KIDS_PRINT_ALERT_STATE,false);
         list($state,$event)=surfside_kids_print_alert_transition($previous,$record['generation'],$last,$now);
+        $state=surfside_kids_print_alert_update_history($previous,$state,$event,$last,$now);
         if ($state!==$previous) {
             update_option(SURFSIDE_KIDS_PRINT_ALERT_STATE,$state,false);
             if (get_option(SURFSIDE_KIDS_PRINT_ALERT_STATE,false)!==$state) return false;
@@ -140,7 +205,7 @@ function surfside_kids_print_alert_save() {
         if ($config!==$previous) {
             update_option(SURFSIDE_KIDS_PRINT_ALERT_CONFIG,$config,false);
             if (surfside_kids_print_alert_config()!==$config) return false;
-            delete_option(SURFSIDE_KIDS_PRINT_ALERT_STATE);
+            if (!surfside_kids_print_alert_reset(time())) return false;
         }
         if (!$enabled) {
             wp_clear_scheduled_hook(SURFSIDE_KIDS_PRINT_ALERT_CRON);
@@ -152,10 +217,57 @@ function surfside_kids_print_alert_save() {
     return $saved ? 'alert_saved' : 'alert_failed';
 }
 
+function surfside_kids_print_alert_history_time($stamp) {
+    return is_int($stamp) ? wp_date('M j, Y g:i:s A T',$stamp) : 'Unknown';
+}
+
+function surfside_kids_print_alert_history_duration($seconds) {
+    $seconds=max(0,(int)$seconds);
+    $minutes=intdiv($seconds,60);
+    return ($minutes>=60 ? intdiv($minutes,60).'h ' : '').($minutes%60).'m '.($seconds%60).'s';
+}
+
+function surfside_kids_print_alert_history_panel($history) {
+    ?>
+    <details class="surfside-staff-panel" id="surfside-kids-print-outage-history" open>
+        <summary><strong>Print service outage history</strong> (<?php echo esc_html(count($history)); ?>)</summary>
+        <p>Most recent <?php echo esc_html(SURFSIDE_KIDS_PRINT_HISTORY_LIMIT); ?> incidents, recorded automatically while print service monitoring is enabled. Times are in the site's configured timezone. Duration is detection to recovery detection, not the precise start of the connection loss.</p>
+        <?php if (!$history) : ?>
+            <p>No incidents recorded yet. Earlier alert emails are not imported automatically.</p>
+        <?php else : ?>
+            <div style="overflow-x:auto">
+                <table style="width:100%;text-align:left;border-collapse:collapse;white-space:nowrap">
+                    <thead><tr><th scope="col">Last heartbeat before detection</th><th scope="col">Offline detected</th><th scope="col">Recovery detected</th><th scope="col">Duration</th><th scope="col">Status</th></tr></thead>
+                    <tbody>
+                    <?php foreach (array_reverse($history) as $incident) :
+                        $status=$incident['status'] ?? '';
+                        $detected=$incident['detected_at'] ?? null;
+                        $recovered=$incident['recovered_at'] ?? null;
+                        $duration=is_int($detected) && is_int($recovered) && $status==='recovered'
+                            ? surfside_kids_print_alert_history_duration($recovered-$detected) : '—';
+                        ?>
+                        <tr>
+                            <td><?php echo esc_html(surfside_kids_print_alert_history_time($incident['last_seen'] ?? null)); ?></td>
+                            <td><?php echo esc_html(surfside_kids_print_alert_history_time($detected)); ?></td>
+                            <td><?php echo esc_html($status==='recovered' ? surfside_kids_print_alert_history_time($recovered) : '—'); ?></td>
+                            <td><?php echo esc_html($duration); ?></td>
+                            <td><?php echo esc_html($status==='open' ? 'Open at last check' : ($status==='recovered' ? 'Recovered' : 'Monitoring interrupted')); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+        <p class="surfside-staff-muted">A monitoring interruption is not a confirmed recovery. A WordPress or scheduler outage may prevent an incident from being observed. This records heartbeat availability, not printer readiness or root cause.</p>
+    </details>
+    <?php
+}
+
 function surfside_kids_print_alert_panel($notice='') {
     if (!surfside_kids_can_configure_module()) return;
     $config=surfside_kids_print_alert_config();
     $state=get_option(SURFSIDE_KIDS_PRINT_ALERT_STATE,false);
+    $history=surfside_kids_print_alert_existing_history($state);
     $record=surfside_kids_print_service_credential();
     if (!$record || !is_array($state) || ($state['generation'] ?? '')!==$record['generation']) $state=array();
     ?>
@@ -178,5 +290,5 @@ function surfside_kids_print_alert_panel($notice='') {
         <?php endif; ?>
         <p class="surfside-staff-muted">Alerts require working WordPress scheduled tasks and mail delivery. They cannot independently detect a website outage or an offline individual printer. Mail accepted does not confirm inbox delivery.</p>
     </section>
-    <?php
+    <?php surfside_kids_print_alert_history_panel($history);
 }
