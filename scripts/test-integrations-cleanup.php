@@ -7,6 +7,9 @@
 define('ABSPATH', __DIR__ . '/');
 $GLOBALS['is_admin'] = true;
 $GLOBALS['logged_in'] = true;
+$GLOBALS['ssl'] = true;
+$GLOBALS['twilio_requests'] = array();
+$GLOBALS['twilio_response'] = array();
 $GLOBALS['called'] = array();
 $GLOBALS['shortcodes'] = array();
 $GLOBALS['saved_options'] = array(
@@ -26,6 +29,7 @@ function check($ok, $message) {
 }
 function add_shortcode($name, $callback) { $GLOBALS['shortcodes'][$name] = $callback; }
 function add_action($name, $callback, $priority = 10) { $GLOBALS['actions'][$name] = $callback; }
+function is_ssl() { return $GLOBALS['ssl']; }
 function is_user_logged_in() { return $GLOBALS['logged_in']; }
 function current_user_can($cap) { return $cap === 'manage_options' && $GLOBALS['is_admin']; }
 function surfside_tools_prevent_cache() { $GLOBALS['called'][] = 'prevent_cache'; }
@@ -43,6 +47,11 @@ function wp_nonce_field($action, $name) {
 }
 function get_option($key, $default = false) { return $GLOBALS['saved_options'][$key] ?? $default; }
 function update_option($key, $value, $autoload = false) { $GLOBALS['saved_options'][$key] = $value; return true; }
+function delete_option($key) { unset($GLOBALS['saved_options'][$key]); return true; }
+function wp_remote_get($url,$args) { $GLOBALS['twilio_requests'][]=array($url,$args); return $GLOBALS['twilio_response']; }
+function is_wp_error($value) { return false; }
+function wp_remote_retrieve_response_code($response) { return $response['code'] ?? 0; }
+function wp_remote_retrieve_body($response) { return $response['body'] ?? ''; }
 function esc_url($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
 function esc_attr($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
 function esc_html($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
@@ -81,6 +90,7 @@ function surfside_tools_visual_css_settings_panel() {
 }
 function surfside_tools_staff_login_box() { return 'login'; }
 
+require dirname(__DIR__) . '/includes/twilio-verify-settings.php';
 require dirname(__DIR__) . '/includes/frontend-settings.php';
 check(isset($GLOBALS['shortcodes']['surfside_staff_settings']),
     'Existing shortcode retained');
@@ -98,12 +108,13 @@ foreach ($sections as $label) {
     $last = $pos;
 }
 foreach (array(
-    'Google Maps', 'YouTube Sermon Archive', 'YouVersion',
+    'Google Maps', 'YouTube Sermon Archive', 'YouVersion', 'Twilio — Surfside Kids Verify',
     'Giving', 'Cloudflare Turnstile', 'Reveal &amp; Countdown Styling',
 ) as $label) {
     check(strpos($html, $label) !== false, 'Integration remains available: ' . $label);
 }
 foreach (array(
+    'Save Twilio Verify Settings',
     'Save Google Maps Settings',
     'Save YouTube Settings',
     'Save Giving &amp; Turnstile',
@@ -160,6 +171,51 @@ $_POST['surfside_front_settings_nonce'] = 'wrong';
 surfside_tools_frontend_settings_handle_post();
 check(get_option('surfside_tools_settings')['google_maps_api_key'] === 'changed-key',
     'Invalid nonce cannot overwrite Maps');
+// Exercise the actual Twilio module through the same Integrations shortcode.
+$account='AC'.str_repeat('a',32);
+$key='SK'.str_repeat('b',32);
+$service='VA'.str_repeat('c',32);
+$secret='synthetic-secret-1234567890';
+$save=array('surfside_twilio_verify_action'=>'save','surfside_twilio_verify_nonce'=>'valid-surfside_twilio_verify',
+    'surfside_twilio_account_sid'=>$account,'surfside_twilio_key_sid'=>$key,'surfside_twilio_service_sid'=>$service,
+    'surfside_twilio_key_secret'=>$secret);
+$_POST=$save;
+$html=surfside_tools_staff_settings_shortcode();
+check(strpos($html,'Twilio Verify configuration saved')!==false,'Twilio save routed from Integrations');
+check(strpos($html,$secret)===false,'Saved secret never rendered');
+check(surfside_tools_twilio_verify_credentials()['key_secret']===$secret,'Dedicated option stores secret');
+check(get_option('surfside_tools_settings')===$stored,'Twilio save leaves shared options unchanged');
+check(count($GLOBALS['twilio_requests'])===0,'Save does not contact provider');
+$_POST=array_replace($save,array('surfside_twilio_verify_nonce'=>'wrong','surfside_twilio_key_secret'=>'another-secret-123456'));
+surfside_tools_twilio_verify_handle_post();
+check(surfside_tools_twilio_verify_credentials()['key_secret']===$secret,'Bad nonce cannot replace credentials');
+$_POST=array_replace($save,array('surfside_twilio_key_secret'=>''));
+surfside_tools_twilio_verify_handle_post();
+check(surfside_tools_twilio_verify_credentials()['key_secret']===$secret,'Blank secret preserves same key');
+$_POST=array_replace($save,array('surfside_twilio_key_sid'=>'SK'.str_repeat('d',32),'surfside_twilio_key_secret'=>''));
+surfside_tools_twilio_verify_handle_post();
+check(surfside_tools_twilio_verify_credentials()['key_sid']===$key,'Changing key requires new secret');
+$_POST=array('surfside_twilio_verify_action'=>'test','surfside_twilio_verify_nonce'=>'valid-surfside_twilio_verify');
+$GLOBALS['ssl']=false;
+surfside_tools_twilio_verify_handle_post();
+check(count($GLOBALS['twilio_requests'])===0 && surfside_tools_twilio_verify_panel()==='','Non-HTTPS cannot test or render');
+$GLOBALS['ssl']=true;
+$GLOBALS['is_admin']=false;
+surfside_tools_twilio_verify_handle_post();
+check(count($GLOBALS['twilio_requests'])===0 && surfside_tools_twilio_verify_panel()==='','Non-admin cannot test or render');
+$GLOBALS['is_admin']=true;
+$GLOBALS['twilio_response']=array('code'=>200,'body'=>json_encode(array('sid'=>$service,'account_sid'=>$account)));
+$notice=surfside_tools_twilio_verify_handle_post();
+check(strpos($notice,'No text message was sent')!==false,'Read-only connection verified');
+list($url,$args)=$GLOBALS['twilio_requests'][0];
+check($url==='https://verify.twilio.com/v2/Services/'.$service && $args['redirection']===0,'Fixed read-only endpoint, no redirect');
+check($args['headers']['Authorization']==='Basic '.base64_encode($key.':'.$secret),'API key authentication');
+$GLOBALS['twilio_response']['body']=json_encode(array('sid'=>$service,'account_sid'=>'AC'.str_repeat('f',32)));
+check(strpos(surfside_tools_twilio_verify_handle_post(),'could not be confirmed')!==false,'Wrong account rejected');
+$_POST=array('surfside_twilio_verify_action'=>'remove','surfside_twilio_verify_nonce'=>'valid-surfside_twilio_verify');
+surfside_tools_twilio_verify_handle_post();
+check(surfside_tools_twilio_verify_credentials()===null,'Authorized removal clears credentials');
+
 $GLOBALS['is_admin'] = false;
 $denied = surfside_tools_staff_settings_shortcode();
 check(strpos($denied, 'do not have permission') !== false,
