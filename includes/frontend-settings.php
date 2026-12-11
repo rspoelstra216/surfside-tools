@@ -100,7 +100,8 @@ function surfside_tools_staff_settings_shortcode() {
     $notice = surfside_tools_frontend_settings_handle_post();
     $openai_notice = function_exists('surfside_tools_openai_integration_handle_post')
         ? surfside_tools_openai_integration_handle_post() : '';
-    $twilio_verify_notice = surfside_tools_twilio_verify_handle_post();
+    $twilio_verify_notice = function_exists('surfside_tools_twilio_verify_handle_post')
+        ? surfside_tools_twilio_verify_handle_post() : '';
     $shared_notice = function_exists('surfside_tools_church_settings_shared_save')
         ? surfside_tools_church_settings_shared_save()
         : '';
@@ -165,7 +166,7 @@ function surfside_tools_staff_settings_shortcode() {
 
         <?php endif; ?>
         <?php if (function_exists('surfside_tools_openai_integration_panel')) echo surfside_tools_openai_integration_panel(); ?>
-        <?php echo surfside_tools_twilio_verify_panel(); ?>
+        <?php if (function_exists('surfside_tools_twilio_verify_panel')) echo surfside_tools_twilio_verify_panel(); ?>
         <?php if (function_exists('surfside_tools_youtube_settings_panel')) echo surfside_tools_youtube_settings_panel(); ?>
         <?php if (function_exists('surfside_tools_youversion_settings_panel')) echo surfside_tools_youversion_settings_panel(); ?>
         </section>
