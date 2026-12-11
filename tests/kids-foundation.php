@@ -2258,6 +2258,20 @@ array_pop($wpdb->rows['fixture_surfside_kids_safety_events']);
 $wpdb->rows['fixture_surfside_kids_guardians'][]=array('id'=>str_repeat('8',32),'phone'=>'3215550124','email'=>'duplicate@example.invalid');
 expect(is_wp_error(surfside_kids_phone_link_redeem($claims,$redeem)),true,'new ambiguous number denies redemption');
 array_pop($wpdb->rows['fixture_surfside_kids_guardians']);
+// Staff cancellation during the provider round trip must win.
+$before=$wpdb->rows;
+$GLOBALS['kids_phone_after_check']=static function()use($family,$guardian){
+    expect(surfside_kids_invite_staff('cancel',$family,$guardian,true)['action'],'cancel','staff can cancel an in-flight phone challenge');
+};
+expect(is_wp_error(surfside_kids_phone_link_redeem($claims,$redeem)),true,'approval cannot override staff cancellation');
+expect(surfside_kids_parent_account($hash_b),null,'cancelled challenge creates no binding');
+unset($GLOBALS['kids_phone_after_check']);
+// Restore only the synthetic fixture to exercise a separate successful challenge.
+$wpdb->rows=$before;
+$wpdb->rows['fixture_surfside_kids_parent_invites'][0]['expires_at']='2000-01-01 00:00:00';
+delete_transient('surfside_kids_phone_send_'.$hash_b);
+delete_transient('surfside_kids_phone_dest_'.hash_hmac('sha256','+13215550124',wp_salt('auth')));
+expect(surfside_kids_phone_link_request($claims,$raw),array('status'=>'requested'),'separate fresh challenge');
 $before_grants=$wpdb->rows['fixture_surfside_kids_safety_events'];
 $linked=surfside_kids_phone_link_redeem($claims,$redeem);
 expect($linked['family']['id'],$family,'phone link binds existing family');
