@@ -117,6 +117,19 @@ check(str_contains($labels['Prayer Requests'],'view=member-engagement')
     'Prayer review preserves deep links from existing email');
 check(str_contains($labels['YouVersion Integration'],'#surfside-focus-youversion'),
     'Integrations search uses a focused accordion deep link');
+$settings_items=$groups['settings']['items'];
+$visible_settings=array_values(array_filter($settings_items,static function($item){return empty($item['search_only']);}));
+check(array_column($visible_settings,'label')===array('Surfside Information','Integrations','Staff Access'),
+    'Settings navigation lists only the three canonical destinations');
+$settings_html=surfside_tools_workspace_category_shortcode(array('key'=>'settings'));
+foreach(array('Google Maps','YouTube Integration','YouVersion Integration','Giving','Cloudflare Turnstile') as $alias) {
+    check(!str_contains($settings_html,'>'.$alias.'</strong>'),'No duplicate landing card: '.$alias);
+}
+$settings_nav=surfside_tools_workspace_navigation($groups,array('label'=>'Integrations','group'=>'Settings & Access'));
+check(substr_count($settings_nav,'<li hidden><a data-ss-link data-ss-search-only="1"')===5,
+    'Individual integration links remain hidden until searched');
+check(str_contains($settings_html,'>Integrations</strong>') && str_contains($settings_nav,'>Integrations</a>'),
+    'Canonical Integrations remains accessible');
 check(str_contains($labels['Calendar Defaults'],'/dashboard/calendar/?view=defaults')
     && str_contains($labels['Saved Places'],'/dashboard/calendar/?view=places'),
     'Calendar settings and Saved Places search point to Calendar rather than Integrations');
@@ -242,6 +255,13 @@ check(!str_contains($mediaStaffHtml, '>Streaming</strong>') && str_contains($med
 $settingsStaffHtml=surfside_tools_workspace_category_shortcode(array('key'=>'settings'));
 check(!str_contains($settingsStaffHtml, '>Staff Access</strong>'),
     'Restricted tools cannot leak from the category landing');
+$GLOBALS['ws_staff_permissions']['integrations_page']=true;
+$GLOBALS['ws_staff_permissions']['google_maps']=true;
+$mapsStaff=surfside_tools_workspace_catalog();
+$mapsLabels=array_column($mapsStaff['settings']['items'],'label');
+check(in_array('Integrations',$mapsLabels,true) && in_array('Google Maps',$mapsLabels,true)
+    && !in_array('Giving',$mapsLabels,true),'Maps-only staff retain canonical page and permitted search alias only');
+unset($GLOBALS['ws_staff_permissions']['integrations_page'],$GLOBALS['ws_staff_permissions']['google_maps']);
 $GLOBALS['ws_logged_in']=false;
 check(!str_contains(surfside_tools_workspace_category_shortcode(array('key'=>'media')), 'Weekly Media'),
     'Signed-out visitors see no staff tool links');
