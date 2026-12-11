@@ -154,7 +154,9 @@ function surfside_kids_guardian_sms_panel($profile,$guardian) {
                 <input type="hidden" name="profile[phone]" value="<?php echo esc_attr($guardian['phone']); ?>">
                 <input type="hidden" name="profile[version]" value="<?php echo esc_attr(surfside_kids_sms_version()); ?>">
                 <p class="surfside-kids-meta">Record consent only with <?php echo esc_html($guardian['first_name']); ?>’s agreement.</p>
+                <p>Phone number: <?php echo esc_html($guardian['phone']); ?></p>
                 <p><?php echo esc_html(surfside_kids_sms_disclosure()); ?></p>
+                <p><a href="<?php echo esc_url(home_url('/privacy-policy/')); ?>" target="_blank" rel="noopener noreferrer">Privacy Policy</a> &middot; <a href="<?php echo esc_url(home_url('/sms-terms/')); ?>" target="_blank" rel="noopener noreferrer">SMS Terms and Conditions</a></p>
                 <label class="surfside-kids-consent-check"><input type="checkbox" name="profile[attest]" value="1" required><span>I agree to receive text messages.</span></label>
             <?php endif; ?>
             <?php surfside_kids_profile_save_button($granted?'Withdraw consent':'Save consent'); ?>
